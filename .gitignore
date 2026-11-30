@@ -37,3 +37,6 @@ content/comparisons/**/media/
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
+
+# Jury review evidence (screenshots, audits)
+/.jury/

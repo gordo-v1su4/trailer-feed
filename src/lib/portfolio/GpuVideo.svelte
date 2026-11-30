@@ -31,6 +31,8 @@
     dim = 1,
     vignette = 0,
     resolution = 1,
+    preload = 'metadata',
+    eager = false,
     video = $bindable(),
     gpu = $bindable(false),
   }: {
@@ -43,6 +45,8 @@
     dim?: number;
     vignette?: number;
     resolution?: number;
+    preload?: 'none' | 'metadata' | 'auto';
+    eager?: boolean;
     video?: HTMLVideoElement | null | undefined;
     gpu?: boolean;
   } = $props();
@@ -91,7 +95,7 @@
   });
 
   $effect(() => {
-    handle?.setActive(playing || !ready);
+    handle?.setActive(playing);
   });
 
   $effect(() => {
@@ -108,18 +112,18 @@
 </script>
 
 <div class="gpu-video" data-mode={wantGpu && gpu ? 'webgpu' : 'video'} style={`--fit: ${fit}`}>
-  {#if poster}<img class="poster" class:hidden={ready} src={poster} alt="" decoding="async" />{/if}
+  {#if poster}<img class="poster" class:hidden={ready && playing} src={poster} alt="" decoding="async" loading={eager ? 'eager' : 'lazy'} fetchpriority={eager ? 'high' : 'auto'} />{/if}
   {#if src}
     {#key wantGpu}
       <video
         bind:this={video}
-        class:under={wantGpu && gpu}
-        class:ready
+        class:under={wantGpu && gpu && playing}
+        class:ready={ready && (playing || !poster)}
         {src}
         {muted}
         {loop}
         playsinline
-        preload="metadata"
+        {preload}
         crossorigin={wantGpu ? 'anonymous' : undefined}
         onloadeddata={() => (ready = true)}
         onerror={() => {
@@ -127,7 +131,7 @@
         }}
       ></video>
     {/key}
-    {#if wantGpu}<canvas bind:this={canvas} class:ready={ready && gpu} aria-hidden="true"></canvas>{/if}
+    {#if wantGpu}<canvas bind:this={canvas} class:ready={ready && gpu && playing} aria-hidden="true"></canvas>{/if}
   {/if}
 </div>
 

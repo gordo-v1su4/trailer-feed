@@ -8,8 +8,8 @@
   import GpuVideo from '$lib/portfolio/GpuVideo.svelte';
   import Player from '$lib/portfolio/Player.svelte';
   import { reducedMotion } from '$lib/portfolio/motion';
-  import { channelsOf, kindLabel, site, type Channel } from '$lib/portfolio/site';
-  import { plural, studio } from '$lib/ui/studio.svelte';
+  import { channelsOf, site, type Channel } from '$lib/portfolio/site';
+  import { studio } from '$lib/ui/studio.svelte';
   import { mediaQuery } from '$lib/viewport.svelte';
 
   gsap.registerPlugin(Flip);
@@ -20,11 +20,42 @@
   const gpuTest = import.meta.env.DEV && page.url.searchParams.has('gputest');
   const TEST_CLIP = '/data/comparisons/2026-07-pink-room-two-part-teaser-001/media/sora-2-001.mp4';
 
+  /** Dev only: `?local` fills the wall from a local folder of named projects (scripts/local-wall.js). */
+  const localMode = import.meta.env.DEV && page.url.searchParams.has('local');
+  let localChannels = $state<Channel[] | null>(null);
+  $effect(() => {
+    if (!localMode) return;
+    void fetch('/local-wall/manifest.json')
+      .then((r) => r.json())
+      .then((list: { title: string; kind: Channel['kind']; created: string; clips: string[] }[]) => {
+        localChannels = list.map((item, i) => {
+          const runId = `local-${i}`;
+          const takes = item.clips.map((url, n) => ({
+            id: `${runId}-${n}`,
+            runId,
+            code: `v${n + 1}`,
+            number: n + 1,
+            model: '',
+            createdAt: item.created,
+            artifact: { media_url: url, thumbnail_url: undefined },
+          }));
+          return {
+            number: i + 1,
+            code: String(i + 1).padStart(2, '0'),
+            kind: item.kind,
+            project: { runId, title: item.title, takes, created: item.created },
+            take: takes.at(-1),
+            poster: undefined,
+            logline: '',
+          } as unknown as Channel;
+        });
+      });
+  });
+  const loaded = $derived(localMode ? !!localChannels : studio.loaded);
+
   const filter = $derived(page.url.searchParams.get('on'));
   const channels = $derived(
-    channelsOf(studio.projects)
-      .reverse()
-      .filter((c) => !filter || c.kind === filter),
+    (localMode ? (localChannels ?? []) : channelsOf(studio.projects).reverse()).filter((c) => !filter || c.kind === filter),
   );
 
   let activeId = $state<string | null>(null);
@@ -71,7 +102,9 @@
     }
     const [c, r] = DESK[i % DESK.length];
     const [pc, pr] = PHONE[i % PHONE.length];
-    return `--c: ${c}; --r: ${r}; --pc: ${pc}; --pr: ${pr};`;
+    // Every other group hangs its big tile on the right.
+    const start = i % DESK.length === 0 && Math.floor(i / DESK.length) % 2 === 1 ? '4' : 'auto';
+    return `--c: ${c}; --r: ${r}; --pc: ${pc}; --pr: ${pr}; --cs: ${start};`;
   }
 
   /** Open a tile where it stands: it grows from its own row and side, and the rest pack around it. */
@@ -151,7 +184,7 @@
 <div class="wall">
   <h1 class="sr-only">Trailer Feed</h1>
 
-  {#if !studio.loaded}
+  {#if !loaded}
     <div class="loading"><span class="loading-bars"><Bars /></span></div>
   {:else if !channels.length}
     <p class="empty muted">Nothing here yet.</p>
@@ -176,18 +209,16 @@
             <button
               type="button"
               class="tile-btn"
-              aria-label={`Play ${channel.project.title}, ${kindLabel(channel.kind).toLowerCase()}`}
               onclick={() => setOpen(id)}
               onpointerenter={(e) => e.pointerType === 'mouse' && (activeId = id)}
               onpointerleave={(e) => e.pointerType === 'mouse' && activeId === id && (activeId = null)}
               onfocus={() => (activeId = id)}
             >
-              <GpuVideo src={isActive ? srcOf(channel) : undefined} poster={channel.poster} playing={isActive} vignette={0.3} bind:video={tileVideos[id]} />
+              <GpuVideo eager={i === 0} src={srcOf(channel)} preload={hover.matches ? 'auto' : 'metadata'} poster={channel.poster} playing={isActive} vignette={0.3} bind:video={tileVideos[id]} />
               <span class="tile-shade" aria-hidden="true"></span>
               <span class="tile-no mono" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
               <span class="tile-meta">
                 <span class="tile-title display">{channel.project.title}</span>
-                <span class="tile-sub mono"><span class="swatch"></span>{kindLabel(channel.kind)}<span class="dim">{plural(channel.project.takes.length, 'take')}</span></span>
               </span>
             </button>
           {/if}
@@ -238,7 +269,7 @@
   }
   .tile {
     position: relative;
-    grid-column: span var(--c);
+    grid-column: var(--cs, auto) / span var(--c);
     grid-row: span var(--r);
     border-radius: 14px;
     overflow: hidden;
@@ -266,9 +297,7 @@
   .tile-btn :global(.gpu-video) {
     transition: scale 0.9s cubic-bezier(0.16, 1, 0.3, 1);
   }
-  .tile.active .tile-btn :global(.gpu-video) {
-    scale: 1.04;
-  }
+
   .tile-shade {
     position: absolute;
     inset: 0;
@@ -320,9 +349,7 @@
     gap: 3px;
     transition: translate 0.6s cubic-bezier(0.16, 1, 0.3, 1);
   }
-  .tile.active .tile-meta {
-    translate: 0 -2px;
-  }
+
   .tile-title {
     font-size: clamp(1.1rem, 0.7rem + 0.9vw, 1.7rem);
     overflow: hidden;
@@ -332,18 +359,6 @@
   .tile[style*='--c: 3'] .tile-title,
   .tile[style*='--c: 2; --r: 2'] .tile-title {
     font-size: clamp(1.5rem, 0.8rem + 1.8vw, 2.8rem);
-  }
-  .tile-sub {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: #b9bdc5;
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-  .tile-sub .dim {
-    color: var(--muted);
   }
   .tile-btn:focus-visible {
     outline: none;
@@ -379,9 +394,6 @@
       left: 9px;
       right: 9px;
       bottom: 7px;
-    }
-    .tile-sub {
-      font-size: 9px;
     }
   }
 </style>

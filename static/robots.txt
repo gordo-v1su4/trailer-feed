@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /comparisons
+Disallow: /create
+Disallow: /prompts
+Disallow: /sources
+Sitemap: https://www.trailerfeed.video/sitemap.xml

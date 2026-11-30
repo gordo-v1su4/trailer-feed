@@ -63,7 +63,7 @@
     <nav aria-label="Categories">
       <a href="/" aria-current={current === 'all' ? 'page' : undefined}>All</a>
       {#each kinds as k (k.kind)}
-        <a href={`/?on=${k.kind}`} data-kind={k.kind} aria-current={current === k.kind ? 'page' : undefined}>{k.plural}</a>
+        <a href={`/?on=${k.kind}`} data-kind={k.kind} aria-current={current === k.kind ? 'page' : undefined}><span class="long">{k.plural}</span><span class="short" aria-hidden="true">{k.plural.split(' ')[0]}</span></a>
       {/each}
     </nav>
   </header>
@@ -253,9 +253,25 @@
     transform: scaleX(0);
   }
 
+  nav .short {
+    display: none;
+  }
   @media (max-width: 860px) {
     .mark-name {
       display: none;
+    }
+    nav .long {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    nav .short {
+      display: inline;
+    }
+    nav a {
+      padding: 0 9px;
     }
     .bar {
       gap: 18px;
