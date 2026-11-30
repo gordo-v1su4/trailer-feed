@@ -218,6 +218,8 @@ function render() {
 
 export interface SurfaceHandle {
   setLook(look: Partial<SurfaceLook>): void;
+  /** A new source is loading: report the next drawn frame as a first frame again. */
+  rearm(): void;
   setActive(active: boolean): void;
   detach(): void;
 }
@@ -262,6 +264,10 @@ export async function attachVideoSurface(
     },
     setActive(active) {
       surface.active = active;
+    },
+    rearm() {
+      surface.firstDrawn = false;
+      surface.drawn = '';
     },
     detach() {
       detach(surface);

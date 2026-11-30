@@ -27,19 +27,34 @@
   let chips = $state<HTMLElement | null>(null);
   let playing = $state(true);
   let muted = $state(false);
-  let awake = $state(true);
+  // Chrome (takes strip + controls) starts hidden: just the picture. A moving
+  // mouse or a tap on the picture brings it in; it sleeps again after a moment,
+  // and picking a take sends it away at once.
+  let awake = $state(false);
   let holding = $state(false);
   let sleepTimer: ReturnType<typeof setTimeout> | undefined;
   function wake() {
     awake = true;
     clearTimeout(sleepTimer);
-    sleepTimer = setTimeout(() => (awake = false), 2600);
+    sleepTimer = setTimeout(() => (awake = false), 3000);
   }
-  $effect(() => {
-    wake();
-    return () => clearTimeout(sleepTimer);
-  });
-  const chrome = $derived(awake || holding || !playing);
+  function sleep() {
+    clearTimeout(sleepTimer);
+    awake = false;
+    holding = false;
+    quietUntil = performance.now() + 900;
+  }
+  /** Only real mouse movement wakes the chrome; a still cursor (or the moment after a pick) does not. */
+  let quietUntil = 0;
+  let lastPointer: { x: number; y: number } | null = null;
+  function onMove(event: PointerEvent) {
+    if (event.pointerType !== 'mouse') return;
+    const moved = !lastPointer || Math.hypot(event.clientX - lastPointer.x, event.clientY - lastPointer.y) > 6;
+    lastPointer = { x: event.clientX, y: event.clientY };
+    if (moved && performance.now() > quietUntil) wake();
+  }
+  $effect(() => () => clearTimeout(sleepTimer));
+  const chrome = $derived(awake || holding);
   let current = $state(0);
   let duration = $state(0);
 
@@ -63,6 +78,7 @@
   });
 
   function pick(id: string) {
+    sleep();
     if (id === take?.id) return;
     pickedId = id;
     playing = true;
@@ -100,7 +116,12 @@
     const dy = event.clientY - swipe.y;
     swipe = null;
     if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) step(dx < 0 ? 1 : -1);
-    else if (Math.abs(dx) < 8 && Math.abs(dy) < 8) playing = !playing;
+    else if (Math.abs(dx) < 8 && Math.abs(dy) < 8) {
+      // Mouse: a click plays or pauses. Touch: a tap shows or hides the chrome.
+      if (event.pointerType === 'mouse') playing = !playing;
+      else if (chrome) sleep();
+      else wake();
+    }
   }
 
   function onKey(event: KeyboardEvent) {
@@ -121,9 +142,8 @@
   data-kind={channel.kind}
   role="group"
   aria-label={channel.project.title}
-  onpointermove={wake}
-  onpointerdown={wake}
-  onfocusin={wake}
+  onpointermove={onMove}
+  onfocusin={(e) => (e.target as HTMLElement).closest('.controls, .takes') && wake()}
 >
   <div
     class="frame"
@@ -141,7 +161,7 @@
 
   {#if takes.length > 1}
     <!-- Every take, dropped in from the top while the chrome is awake. -->
-    <div class="takes" role="region" aria-label="Takes" onpointerenter={() => (holding = true)} onpointerleave={() => (holding = false)}>
+    <div class="takes" role="region" aria-label="Takes" onpointerenter={(e) => e.pointerType === 'mouse' && (holding = true)} onpointerleave={() => (holding = false)}>
       <ol class="chips" bind:this={chips}>
         {#each takes as t, n (t.id)}
           <li>
@@ -159,7 +179,7 @@
     </div>
   {/if}
 
-  <div class="controls" role="group" aria-label="Player controls" onpointerenter={() => (holding = true)} onpointerleave={() => (holding = false)}>
+  <div class="controls" role="group" aria-label="Player controls" onpointerenter={(e) => e.pointerType === 'mouse' && (holding = true)} onpointerleave={() => (holding = false)}>
     <label class="scrub">
       <span class="sr-only">Seek</span>
       <input type="range" min="0" max={duration || 0} step="0.1" value={current} oninput={seek} disabled={!duration} style={`--pct: ${duration ? (current / duration) * 100 : 0}%`} />
@@ -360,7 +380,8 @@
     background: linear-gradient(180deg, rgba(6, 7, 10, 0.85), rgba(6, 7, 10, 0.45) 70%, transparent);
     transform: translateY(-100%);
     opacity: 0;
-    transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s;
+    /* Leaving is quick (a pick should clear the picture at once); arriving eases in. */
+    transition: transform 0.2s cubic-bezier(0.5, 0, 1, 1), opacity 0.15s;
   }
   .chips {
     display: flex;
@@ -448,6 +469,7 @@
   .player.awake .takes {
     transform: none;
     opacity: 1;
+    transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s;
   }
   .player.overlay.awake .controls {
     opacity: 1;

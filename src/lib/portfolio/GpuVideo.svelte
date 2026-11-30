@@ -70,6 +70,7 @@
     ready = false;
     framed = false;
     drawn = false;
+    handle?.rearm();
   });
 
   // Mark the first presented frame once playback starts.
