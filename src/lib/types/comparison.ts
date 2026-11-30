@@ -28,6 +28,8 @@ export interface ComparisonRun {
   target_models?: string[];
   source_refs?: Record<string, unknown>[];
   tags?: string[];
+  /** trailer, commercial, music video, short film scene, visual concept, other (empty when unset). */
+  format?: string;
   project_thumbnail_url?: string;
   project_thumbnail_object_key?: string;
   /** Portfolio hero take; overrides newest-take default on Home and in the index preview. */
@@ -236,6 +238,7 @@ export interface ComparisonRunDetail extends ComparisonRun {
 
 export interface ComparisonRunSummary {
   logline?: string;
+  format?: string;
   project_thumbnail_url?: string;
   featured_artifact_id?: string;
   preview?: ComparisonArtifact | null;

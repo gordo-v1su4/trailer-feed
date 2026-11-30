@@ -12,8 +12,8 @@ export interface NavLink {
 export const NAV_LINKS: NavLink[] = [
   {
     href: '/',
-    label: 'Home',
-    hint: 'Now playing and latest renders',
+    label: 'Portfolio',
+    hint: 'The public portfolio',
     match: (p) => p === '/',
   },
   {

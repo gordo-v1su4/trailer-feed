@@ -1,0 +1,254 @@
+<script lang="ts">
+  import '$lib/portfolio/site.css';
+  import { afterNavigate, onNavigate } from '$app/navigation';
+  import { page } from '$app/state';
+  import Bars from '$lib/portfolio/Bars.svelte';
+  import { channelIn, channelOut } from '$lib/portfolio/motion';
+  import { channelsOf, KINDS, site } from '$lib/portfolio/site';
+  import { studio } from '$lib/ui/studio.svelte';
+
+  let { children } = $props();
+  let curtain = $state<HTMLElement | null>(null);
+  let sentinel = $state<HTMLElement | null>(null);
+  let closing = false;
+  let scrolled = $state(false);
+
+  const channels = $derived(channelsOf(studio.projects));
+  const kinds = $derived(KINDS.filter((k) => channels.some((c) => c.kind === k.kind)));
+  const onHome = $derived(page.url.pathname === '/');
+  const current = $derived(onHome ? (page.url.searchParams.get('on') ?? 'all') : null);
+  const year = new Date().getFullYear();
+
+  $effect(() => {
+    void studio.ensure();
+  });
+
+  // The header turns solid once the page leaves the top (no scroll listener).
+  $effect(() => {
+    if (!sentinel) return;
+    const io = new IntersectionObserver(([entry]) => (scrolled = !entry.isIntersecting));
+    io.observe(sentinel);
+    return () => io.disconnect();
+  });
+
+  onNavigate((nav) => {
+    if (!nav.to || nav.from?.url.pathname === nav.to.url.pathname) return;
+    closing = true;
+    return channelOut(curtain);
+  });
+
+  afterNavigate(() => {
+    if (!closing) return;
+    closing = false;
+    channelIn(curtain);
+  });
+</script>
+
+<svelte:head>
+  <meta name="description" content={site.description} />
+  <meta property="og:site_name" content={site.name} />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary_large_image" />
+</svelte:head>
+
+<div class="tv">
+  <div class="sentinel" bind:this={sentinel} aria-hidden="true"></div>
+  <a class="skip" href="#content">Skip to content</a>
+
+  <header class="bar" class:scrolled>
+    <a class="mark" href="/" aria-label="Trailer Feed, home">
+      <span class="mark-bars"><Bars /></span>
+      <span class="mark-name">Trailer Feed</span>
+    </a>
+    <nav aria-label="Categories">
+      <a href="/" aria-current={current === 'all' ? 'page' : undefined}>All</a>
+      {#each kinds as k (k.kind)}
+        <a href={`/?on=${k.kind}`} data-kind={k.kind} aria-current={current === k.kind ? 'page' : undefined}>{k.plural}</a>
+      {/each}
+    </nav>
+  </header>
+
+  <div id="content">
+    {@render children?.()}
+  </div>
+
+  <footer class="foot">
+    <span class="foot-bars"><Bars /></span>
+    <span class="meta">© {year} Trailer Feed</span>
+  </footer>
+
+  <div class="curtain" bind:this={curtain} aria-hidden="true">
+    <div class="sheet" data-sheet></div>
+    <div class="line" data-line></div>
+  </div>
+</div>
+
+<style>
+  .tv {
+    position: relative;
+  }
+  .sentinel {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 24px;
+    pointer-events: none;
+  }
+  .skip {
+    position: fixed;
+    z-index: 100;
+    top: 8px;
+    left: 8px;
+    padding: 10px 14px;
+    border-radius: 5px;
+    background: var(--raised-2);
+    color: var(--ink);
+    transform: translateY(-160%);
+  }
+  .skip:focus-visible {
+    transform: none;
+  }
+
+  .bar {
+    position: fixed;
+    z-index: 40;
+    inset: 0 0 auto 0;
+    height: calc(var(--header) + var(--safe-t));
+    padding: var(--safe-t) var(--gutter) 0;
+    display: flex;
+    align-items: center;
+    gap: clamp(20px, 4vw, 48px);
+    background: linear-gradient(180deg, rgba(10, 11, 13, 0.85), rgba(10, 11, 13, 0));
+    transition: background-color 0.4s;
+  }
+  .bar.scrolled {
+    background-color: rgba(10, 11, 13, 0.92);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    text-decoration: none;
+    flex: none;
+  }
+  .mark-bars {
+    display: inline-flex;
+    width: 34px;
+    height: 20px;
+    border-radius: 2px;
+    overflow: hidden;
+    transition: scale 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+    transform-origin: 0 50%;
+  }
+  .mark:hover .mark-bars,
+  .mark:focus-visible .mark-bars {
+    scale: 1.2 1;
+  }
+  .mark-name {
+    font-family: var(--f-display);
+    font-weight: 700;
+    font-stretch: 62%;
+    font-variation-settings: 'wdth' 62;
+    font-size: 1.3rem;
+    text-transform: uppercase;
+    letter-spacing: 0.01em;
+    line-height: 1;
+    color: #d3d6dc;
+  }
+  nav {
+    display: flex;
+    gap: clamp(14px, 2vw, 26px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  nav a {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: var(--t-s);
+    font-weight: 500;
+    color: var(--muted);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color 0.25s;
+  }
+  nav a:hover,
+  nav a:focus-visible,
+  nav a[aria-current='page'] {
+    color: #e1e4e9;
+  }
+  /* Current category: a thin bar in its colour draws under the word. */
+  nav a::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 8px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--k, #c9ccd2);
+    transform: scaleX(0);
+    transform-origin: 0 50%;
+    transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  nav a:hover::after {
+    transform: scaleX(0.4);
+  }
+  nav a[aria-current='page']::after {
+    transform: scaleX(1);
+  }
+
+  .foot {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 28px var(--gutter) calc(28px + var(--safe-b));
+    border-top: 1px solid var(--line);
+  }
+  .foot-bars {
+    display: inline-flex;
+    width: 28px;
+    height: 14px;
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .curtain {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    pointer-events: none;
+    visibility: hidden;
+  }
+  .sheet {
+    position: absolute;
+    inset: 0;
+    background: var(--curtain);
+    transform: scaleY(0);
+  }
+  .line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 2px;
+    margin-top: -1px;
+    background: #d3d6dc;
+    box-shadow: 0 0 18px rgba(211, 214, 220, 0.8);
+    transform: scaleX(0);
+  }
+
+  @media (max-width: 860px) {
+    .mark-name {
+      display: none;
+    }
+    .bar {
+      gap: 18px;
+    }
+  }
+</style>

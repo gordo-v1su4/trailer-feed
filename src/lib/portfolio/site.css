@@ -1,0 +1,205 @@
+/*
+ * Trailer Feed portfolio tokens. A dark screening room: graphite ground,
+ * cool silver type, neutral controls. Colour lives only in the logo (real
+ * SMPTE colour bars) and in small markers that tell the kinds of work apart.
+ */
+.tv {
+  --ground: #0a0b0d;
+  --ink: #c9ccd2;
+  --muted: #858a94;
+  --line: rgba(201, 204, 210, 0.1);
+  --raised: #16171a;
+  --raised-2: #1e2024;
+  --curtain: #000;
+
+  /* SMPTE 75% colour bars, for the mark and the test card only. */
+  --bar-gray: #c0c0c0;
+  --bar-yellow: #c0c000;
+  --bar-cyan: #00c0c0;
+  --bar-green: #00c000;
+  --bar-magenta: #c000c0;
+  --bar-red: #c00000;
+  --bar-blue: #0000c0;
+
+  /* Kinds of work: saturated, used only as thin markers. */
+  --k-trailer: #e5484d;
+  --k-commercial: #22b8d4;
+  --k-idea: #c84fe0;
+  --accent: #9aa0ab;
+
+  --f-display: 'Archivo', 'Arial Narrow', system-ui, sans-serif;
+  --f-text: 'Archivo', system-ui, sans-serif;
+  --f-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --t-hero: clamp(2.6rem, 1rem + 5vw, 6.2rem);
+  --t-mega: var(--t-hero);
+  --t-xl: clamp(2rem, 1rem + 3vw, 3.8rem);
+  --t-l: clamp(1.4rem, 1.1rem + 1.2vw, 2.2rem);
+  --t-m: clamp(1.05rem, 1rem + 0.3vw, 1.25rem);
+  --t-body: clamp(0.95rem, 0.92rem + 0.15vw, 1.05rem);
+  --t-s: 0.8125rem;
+  --t-xs: 0.75rem;
+
+  --gutter: clamp(16px, 3vw, 48px);
+  --header: 60px;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --radius: 6px;
+
+  min-height: 100svh;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--f-text);
+  font-size: var(--t-body);
+  line-height: 1.5;
+  font-variation-settings: 'wdth' 100;
+}
+
+.tv ::selection {
+  background: #c9ccd2;
+  color: #0a0b0d;
+}
+
+.tv :focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.tv a {
+  color: inherit;
+}
+
+/* Trailer title-card cut: Archivo at its narrowest width, in cool silver. */
+.tv .display {
+  font-family: var(--f-display);
+  font-weight: 600;
+  font-stretch: 62%;
+  font-variation-settings: 'wdth' 62;
+  text-transform: uppercase;
+  line-height: 0.92;
+  letter-spacing: 0.005em;
+  color: #c3c7ce;
+  background-image: linear-gradient(180deg, #e2e5ea 0%, #c3c7ce 55%, #9196a0 100%);
+  background-size: 100% 0.92lh;
+  background-repeat: repeat-y;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-wrap: balance;
+  margin: 0;
+}
+
+/* Small meta text: plain, quiet, sentence case. */
+.tv .meta {
+  font-size: var(--t-s);
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.tv .mono {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv .muted {
+  color: var(--muted);
+}
+
+.tv .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Kind marker: a short thin bar in the kind's colour. */
+.tv .swatch {
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--k, var(--accent));
+  flex: none;
+}
+.tv [data-kind='trailer'] { --k: var(--k-trailer); }
+.tv [data-kind='commercial'] { --k: var(--k-commercial); }
+.tv [data-kind='idea'] { --k: var(--k-idea); }
+
+/* Keys: neutral graphite, hairline edge. The arrow travels on hover. */
+.tv .cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6em;
+  height: 38px;
+  padding: 0 16px;
+  border: 1px solid rgba(201, 204, 210, 0.12);
+  border-radius: 5px;
+  background: rgba(30, 32, 36, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--ink);
+  font: 600 var(--t-s) / 1 var(--f-text);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.25s, border-color 0.25s, color 0.25s;
+}
+.tv .cta .arrow,
+.tv .cta svg {
+  transition: translate 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.tv .cta:hover,
+.tv .cta:focus-visible {
+  background: rgba(44, 47, 53, 0.9);
+  border-color: rgba(201, 204, 210, 0.24);
+  color: #e1e4e9;
+}
+.tv .cta:hover .arrow,
+.tv .cta:focus-visible .arrow {
+  translate: 3px 0;
+}
+.tv .cta:active {
+  translate: 0 1px;
+}
+.tv .cta.primary {
+  background: rgba(58, 62, 70, 0.85);
+  border-color: rgba(201, 204, 210, 0.22);
+  color: #dfe2e7;
+}
+.tv .cta.primary:hover,
+.tv .cta.primary:focus-visible {
+  background: rgba(74, 79, 89, 0.92);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv *,
+  .tv *::before,
+  .tv *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* Older class names still used in page markup. */
+.tv .osd {
+  font-size: var(--t-xs);
+  font-weight: 500;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.tv .cta.solid {
+  background: rgba(58, 62, 70, 0.85);
+  border-color: rgba(201, 204, 210, 0.22);
+  color: #dfe2e7;
+}
+.tv .key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  cursor: pointer;
+}

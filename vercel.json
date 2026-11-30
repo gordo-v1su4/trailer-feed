@@ -22,6 +22,10 @@
     {
       "source": "/pilots/camera-moves",
       "destination": "/index.html"
+    },
+    {
+      "source": "/work/:id",
+      "destination": "/index.html"
     }
   ]
 }

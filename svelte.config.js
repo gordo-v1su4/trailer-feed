@@ -6,8 +6,8 @@ const config = {
   preprocess: vitePreprocess(),
   kit: {
     adapter: adapter({
-      pages: 'public',
-      assets: 'public',
+      pages: process.env.BUILD_DIR ?? 'public',
+      assets: process.env.BUILD_DIR ?? 'public',
       fallback: 'index.html',
       precompress: false,
     }),
