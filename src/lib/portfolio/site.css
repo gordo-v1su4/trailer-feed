@@ -25,6 +25,7 @@
   --k-trailer: #e5484d;
   --k-commercial: #22b8d4;
   --k-idea: #c84fe0;
+  --k-music: #3fbf6b;
   --accent: #9aa0ab;
 
   --f-display: 'Archivo', 'Arial Narrow', system-ui, sans-serif;
@@ -127,6 +128,7 @@
 .tv [data-kind='trailer'] { --k: var(--k-trailer); }
 .tv [data-kind='commercial'] { --k: var(--k-commercial); }
 .tv [data-kind='idea'] { --k: var(--k-idea); }
+.tv [data-kind='music'] { --k: var(--k-music); }
 
 /* Keys: neutral graphite, hairline edge. The arrow travels on hover. */
 .tv .cta {

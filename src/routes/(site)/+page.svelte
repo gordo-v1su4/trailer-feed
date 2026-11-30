@@ -1,62 +1,110 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { page } from '$app/state';
+  import { gsap } from 'gsap';
+  import { Flip } from 'gsap/Flip';
+  import Ambient from '$lib/portfolio/Ambient.svelte';
   import Bars from '$lib/portfolio/Bars.svelte';
-  import Screen from '$lib/portfolio/Screen.svelte';
-  import { lockTitle, tuneOnView } from '$lib/portfolio/motion';
-  import { channelsOf, KINDS, kindLabel, modelOf, monthYear, site, type Channel } from '$lib/portfolio/site';
+  import GpuVideo from '$lib/portfolio/GpuVideo.svelte';
+  import Player from '$lib/portfolio/Player.svelte';
+  import { reducedMotion } from '$lib/portfolio/motion';
+  import { channelsOf, KINDS, kindLabel, site, type Channel } from '$lib/portfolio/site';
   import { plural, studio } from '$lib/ui/studio.svelte';
   import { mediaQuery } from '$lib/viewport.svelte';
 
+  gsap.registerPlugin(Flip);
+
   const desktop = mediaQuery('(min-width: 861px)');
-  const channels = $derived(channelsOf(studio.projects));
-  /** One shelf per kind, newest first, like a streaming home page. */
-  const shelves = $derived(
-    KINDS.map((k) => ({ ...k, channels: channels.filter((c) => c.kind === k.kind).reverse() }))
-      .filter((s) => s.channels.length)
-      .filter((s) => !page.url.searchParams.get('on') || s.kind === page.url.searchParams.get('on')),
+  const hover = mediaQuery('(hover: hover) and (pointer: fine)');
+  /** Dev only: `?gputest` plays a same-origin file so the WebGPU path can be checked locally. */
+  const gpuTest = import.meta.env.DEV && page.url.searchParams.has('gputest');
+  const TEST_CLIP = '/data/comparisons/2026-07-pink-room-two-part-teaser-001/media/sora-2-001.mp4';
+
+  const filter = $derived(page.url.searchParams.get('on'));
+  const channels = $derived(
+    channelsOf(studio.projects)
+      .reverse()
+      .filter((c) => !filter || c.kind === filter),
   );
+  const heading = $derived(KINDS.find((k) => k.kind === filter)?.plural ?? 'All work');
 
-  // The stage shows the tuned channel. Hovering a card tunes it; swiping the stage flips channels.
-  let tunedId = $state<string | null>(null);
-  const tuned = $derived(channels.find((c) => c.project.runId === tunedId) ?? channels.at(-1));
-  let muted = $state(true);
-  let tuneTimer: ReturnType<typeof setTimeout> | undefined;
-  let pending: string | null = null;
+  let activeId = $state<string | null>(null);
+  let openId = $state<string | null>(null);
+  let openVideo = $state<HTMLVideoElement | null>(null);
+  const tileVideos = $state<Record<string, HTMLVideoElement | null>>({});
+  let grid = $state<HTMLElement | null>(null);
+  let openRows = $state(6);
 
-  /** Only real pointer movement tunes, so cards scrolling under a still cursor do not. */
-  function tuneTo(channel: Channel, delay = 140) {
-    if (pending === channel.project.runId) return;
-    clearTimeout(tuneTimer);
-    pending = channel.project.runId;
-    tuneTimer = setTimeout(() => (tunedId = channel.project.runId), delay);
+  const active = $derived(channels.find((c) => c.project.runId === (openId ?? activeId)) ?? channels[0]);
+  const ambientVideo = $derived(openId ? openVideo : activeId ? (tileVideos[activeId] ?? null) : null);
+
+  function srcOf(channel: Channel) {
+    return gpuTest ? TEST_CLIP : channel.take?.artifact.media_url;
   }
 
-  function flip(direction: number) {
-    if (channels.length < 2 || !tuned) return;
-    const at = channels.indexOf(tuned);
-    const next = channels[(at + direction + channels.length) % channels.length];
-    clearTimeout(tuneTimer);
-    pending = next.project.runId;
-    tunedId = next.project.runId;
+  /** Bento rhythm: a large tile then two small, mirrored on the next row. */
+  function size(i: number) {
+    const step = i % 6;
+    if (step === 0) return 'lg';
+    if (step === 3) return 'lg right';
+    return 'sm';
   }
 
-  let swipe: { x: number; y: number } | null = null;
-  function swipeEnd(event: PointerEvent) {
-    if (!swipe) return;
-    const dx = event.clientX - swipe.x;
-    const dy = event.clientY - swipe.y;
-    swipe = null;
-    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) flip(dx < 0 ? 1 : -1);
+  // The open tile spans enough grid rows for a 16:9 picture plus its controls.
+  $effect(() => {
+    const el = grid;
+    if (!el) return;
+    const measure = () => {
+      const styles = getComputedStyle(el);
+      const row = parseFloat(styles.gridAutoRows) || 120;
+      const gap = parseFloat(styles.rowGap) || 12;
+      const height = (el.clientWidth * 9) / 16 + 64;
+      openRows = Math.max(2, Math.round((height + gap) / (row + gap)));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+
+  async function setOpen(id: string | null) {
+    if (id === openId) return;
+    const tiles = grid?.querySelectorAll('[data-flip-id]');
+    const state = tiles && !reducedMotion() ? Flip.getState(tiles) : null;
+    openId = id;
+    if (id) activeId = id;
+    await tick();
+    if (state) {
+      Flip.from(state, { duration: 0.75, ease: 'expo.inOut', nested: true, scale: false });
+    }
+    if (id) {
+      const tile = grid?.querySelector<HTMLElement>(`[data-flip-id="${id}"]`);
+      const top = (tile?.getBoundingClientRect().top ?? 0) + window.scrollY - 72;
+      window.scrollTo({ top, behavior: reducedMotion() ? 'auto' : 'smooth' });
+    }
   }
 
-  function scrollShelf(button: EventTarget | null, direction: number) {
-    const row = (button as HTMLElement | null)?.closest('.shelf')?.querySelector<HTMLElement>('.cards');
-    row?.scrollBy({ left: direction * row.clientWidth * 0.85, behavior: 'smooth' });
-  }
+  // Phones: the tile nearest the middle of the screen previews itself.
+  $effect(() => {
+    if (hover.matches || !grid) return;
+    void channels.length;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) activeId = (entry.target as HTMLElement).dataset.flipId ?? null;
+        }
+      },
+      { rootMargin: '-40% 0px -40% 0px' },
+    );
+    grid.querySelectorAll('[data-flip-id]').forEach((tile) => io.observe(tile));
+    return () => io.disconnect();
+  });
 
-  function lock(node: HTMLElement) {
-    lockTitle(node, 0.1);
-  }
+  // A filter change closes the open player.
+  $effect(() => {
+    void filter;
+    openId = null;
+  });
 </script>
 
 <svelte:head>
@@ -64,438 +112,245 @@
   <link rel="canonical" href={site.url + '/'} />
   <meta property="og:title" content="Trailer Feed" />
   <meta property="og:description" content={site.description} />
+  {#if active?.poster}<meta property="og:image" content={active.poster} />{/if}
 </svelte:head>
 
-{#snippet copy(channel: Channel)}
-  {#key channel.project.runId}
-    <h2 class="stage-title display" use:lock>{channel.project.title}</h2>
-  {/key}
-  <p class="stage-meta osd" data-kind={channel.kind}>
-    <span class="kind"><span class="swatch"></span>{kindLabel(channel.kind)}</span>
-    <span>CH {channel.code}</span>
-    <span>{plural(channel.project.takes.length, 'take')}</span>
-    <span>{monthYear(channel.project.created)}</span>
-  </p>
-  {#if channel.logline}<p class="stage-logline">{channel.logline}</p>{/if}
-  <div class="stage-actions">
-    <a class="cta solid" data-kind={channel.kind} href={`/work/${channel.project.runId}`}>More info <span class="arrow" aria-hidden="true">→</span></a>
-    <button type="button" class="cta" data-kind={channel.kind} aria-pressed={!muted} onclick={() => (muted = !muted)}>
-      {muted ? 'Sound on' : 'Sound off'}
-    </button>
-  </div>
-{/snippet}
+<Ambient video={ambientVideo} poster={active?.poster} />
 
-{#if !studio.loaded}
-  <section class="tuning" aria-live="polite">
-    <div class="tuning-bars"><Bars /></div>
-    <h1 class="statement">{site.statement}</h1>
-    <p class="osd muted">Tuning in</p>
-  </section>
-{:else if !tuned}
-  <section class="tuning">
-    <div class="tuning-bars"><Bars /></div>
-    <h1 class="statement">{site.statement}</h1>
-    <p class="muted">Nothing on air yet.</p>
-  </section>
-{:else}
-  <section class="stage" aria-label="On air">
-    <div
-      class="stage-screen"
-      role="group"
-      aria-label="On air. Swipe left or right to change channel."
-      onpointerdown={(e) => (swipe = { x: e.clientX, y: e.clientY })}
-      onpointerup={swipeEnd}
-      onpointercancel={() => (swipe = null)}
-    >
-      <Screen
-        src={tuned.take?.artifact.media_url}
-        poster={tuned.poster}
-        label={`${tuned.project.title}, ${kindLabel(tuned.kind)}`}
-        kind={tuned.kind}
-        {muted}
-        scrim={desktop.matches}
-        eager
-      >
-        {#if desktop.matches}<div class="stage-copy">{@render copy(tuned)}</div>{/if}
-      </Screen>
-      {#if channels.length > 1}
-        <div class="dial" aria-hidden="true">
-          {#each channels as c (c.project.runId)}<span class:on={c === tuned} data-kind={c.kind}></span>{/each}
-        </div>
-      {/if}
-    </div>
-    {#if !desktop.matches}<div class="stage-copy">{@render copy(tuned)}</div>{/if}
-  </section>
+<div class="wall">
+  <header class="intro">
+    <h1 class="display">{heading}</h1>
+    <p class="meta">
+      {#if studio.loaded}{plural(channels.length, 'piece')}, {plural(channels.reduce((n, c) => n + c.project.takes.length, 0), 'take')}{:else}Tuning in{/if}
+    </p>
+  </header>
 
-  <section class="guide" id="guide" aria-labelledby="guide-title">
-    <div class="guide-head">
-      <h1 class="statement">{site.statement}</h1>
-      <h2 id="guide-title" class="osd muted">Programme guide</h2>
-    </div>
-
-    {#each shelves as shelf (shelf.kind)}
-      <section class="shelf" data-kind={shelf.kind} aria-labelledby={`shelf-${shelf.kind}`}>
-        <div class="shelf-head">
-          <h3 id={`shelf-${shelf.kind}`} class="shelf-title">
-            <span class="swatch"></span>{shelf.plural}<span class="n osd">{shelf.channels.length}</span>
-          </h3>
-          {#if shelf.channels.length > 1}
-            <div class="shelf-nav">
-              <button type="button" aria-label={`Scroll ${shelf.plural} back`} onclick={(e) => scrollShelf(e.currentTarget, -1)}>‹</button>
-              <button type="button" aria-label={`Scroll ${shelf.plural} forward`} onclick={(e) => scrollShelf(e.currentTarget, 1)}>›</button>
-            </div>
+  {#if !studio.loaded}
+    <div class="loading"><span class="loading-bars"><Bars /></span></div>
+  {:else if !channels.length}
+    <p class="empty muted">Nothing here yet.</p>
+  {:else}
+    <ul class="grid" class:has-open={!!openId} bind:this={grid} style={`--open-rows: ${openRows}`}>
+      {#each channels as channel (channel.project.runId)}
+        {@const id = channel.project.runId}
+        {@const isOpen = openId === id}
+        {@const isActive = activeId === id && !openId}
+        <li class="tile {size(channels.indexOf(channel))}" class:open={isOpen} class:active={isActive} data-flip-id={id} data-kind={channel.kind}>
+          {#if isOpen}
+            <Player {channel} onclose={() => setOpen(null)} bind:video={openVideo} />
+          {:else}
+            <button
+              type="button"
+              class="tile-btn"
+              aria-label={`Play ${channel.project.title}, ${kindLabel(channel.kind).toLowerCase()}`}
+              onclick={() => setOpen(id)}
+              onpointerenter={(e) => e.pointerType === 'mouse' && (activeId = id)}
+              onpointerleave={(e) => e.pointerType === 'mouse' && activeId === id && (activeId = null)}
+              onfocus={() => (activeId = id)}
+            >
+              <GpuVideo
+                src={isActive ? srcOf(channel) : undefined}
+                poster={channel.poster}
+                playing={isActive}
+                vignette={0.35}
+                bind:video={tileVideos[id]}
+              />
+              <span class="tile-shade" aria-hidden="true"></span>
+              <span class="tile-meta">
+                <span class="tile-title display">{channel.project.title}</span>
+                <span class="tile-sub meta"><span class="swatch"></span>{kindLabel(channel.kind)}<span class="dim">{plural(channel.project.takes.length, 'take')}</span></span>
+              </span>
+            </button>
           {/if}
-        </div>
-        <ol class="cards" use:tuneOnView>
-          {#each shelf.channels as channel (channel.project.runId)}
-            <li data-reveal>
-              <a
-                class="card"
-                class:on={tuned.project.runId === channel.project.runId}
-                href={`/work/${channel.project.runId}`}
-                onpointermove={(e) => e.pointerType === 'mouse' && tuneTo(channel)}
-                onfocus={() => tuneTo(channel, 0)}
-              >
-                <span class="thumb">
-                  {#if channel.poster}<img src={channel.poster} alt="" loading="lazy" decoding="async" />{/if}
-                </span>
-                <span class="card-title display">{channel.project.title}</span>
-                <span class="card-meta osd muted">
-                  <span>CH {channel.code}</span>
-                  <span>{plural(channel.project.takes.length, 'take')}</span>
-                  {#if modelOf(channel)}<span>{modelOf(channel)}</span>{/if}
-                </span>
-              </a>
-            </li>
-          {/each}
-        </ol>
-      </section>
-    {/each}
-  </section>
-{/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</div>
 
 <style>
-  .statement {
-    margin: 0;
-    font-size: var(--t-l);
-    font-weight: 400;
-    line-height: 1.15;
-    letter-spacing: -0.015em;
-    max-width: 24ch;
-    text-wrap: balance;
+  .wall {
+    position: relative;
+    z-index: 1;
+    padding: calc(var(--header) + var(--safe-t) + clamp(20px, 4vw, 56px)) var(--gutter) clamp(48px, 7vw, 96px);
+    max-width: 1680px;
+    margin: 0 auto;
   }
-
-  /* Loading: the test card holds while the catalog comes in. */
-  .tuning {
-    min-height: 100svh;
-    display: grid;
-    align-content: center;
-    gap: 20px;
-    padding: var(--header) var(--gutter) 40px;
-  }
-  .tuning-bars {
+  .intro {
     display: flex;
-    width: min(100%, 520px);
-    aspect-ratio: 16 / 6;
-    border-radius: var(--radius);
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    margin-bottom: clamp(16px, 2.4vw, 28px);
+  }
+  .intro h1 {
+    font-size: var(--t-xl);
+  }
+  .loading {
+    display: grid;
+    place-items: center;
+    min-height: 40vh;
+  }
+  .loading-bars {
+    display: flex;
+    width: 120px;
+    height: 48px;
+    border-radius: 4px;
     overflow: hidden;
+    opacity: 0.8;
+  }
+  .empty {
+    min-height: 30vh;
   }
 
-  /* ---------- Stage ---------- */
-  .stage {
-    padding-top: calc(var(--header) + var(--safe-t));
-  }
-  .stage-screen {
-    position: relative;
-    height: min(56.25vw, calc(100svh - var(--header) - 40px));
-    min-height: 420px;
-    touch-action: pan-y;
-  }
-  .stage-copy {
+  /* ---------- The wall ---------- */
+  .grid {
+    --gap: 12px;
     display: grid;
-    gap: 14px;
-    padding: clamp(20px, 3vw, 44px) var(--gutter) clamp(36px, 4vw, 56px);
-    max-width: 66rem;
-  }
-  .stage-title {
-    font-size: var(--t-mega);
-    filter: drop-shadow(0 2px 18px rgba(0, 0, 0, 0.55));
-    transform-origin: 0 100%;
-  }
-  .stage-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5em 1.4em;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-auto-rows: clamp(96px, 8.4vw, 148px);
+    grid-auto-flow: dense;
+    gap: var(--gap);
     margin: 0;
-  }
-  .stage-meta .kind {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.6em;
-  }
-  .stage-logline {
-    margin: 0;
-    max-width: 40rem;
-    font-size: var(--t-m);
-    line-height: 1.4;
-    text-shadow: 0 1px 12px rgba(0, 0, 0, 0.6);
-  }
-  .stage-actions {
-    display: flex;
-    gap: 10px;
-    margin-top: 4px;
-  }
-  /* Channel dial: one thin bar per channel, the tuned one lit in its kind colour. */
-  .dial {
-    position: absolute;
-    right: var(--gutter);
-    bottom: 18px;
-    display: flex;
-    gap: 4px;
-    pointer-events: none;
-  }
-  .dial span {
-    width: 14px;
-    height: 3px;
-    border-radius: 2px;
-    background: rgba(214, 210, 200, 0.28);
-    transition: background-color 0.4s, width 0.5s cubic-bezier(0.16, 1, 0.3, 1);
-  }
-  .dial span.on {
-    width: 28px;
-    background: var(--k);
-  }
-
-  /* ---------- Shelves ---------- */
-  .guide {
-    padding: clamp(40px, 6vw, 88px) 0 clamp(64px, 8vw, 112px);
-  }
-  .guide-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    justify-content: space-between;
-    gap: 12px 24px;
-    padding: 0 var(--gutter) clamp(20px, 3vw, 36px);
-  }
-  .guide-head h2 {
-    margin: 0;
-    font-weight: 500;
-  }
-  .shelf {
-    padding-bottom: clamp(28px, 4vw, 48px);
-  }
-  .shelf-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 var(--gutter) 12px;
-  }
-  .shelf-title {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin: 0;
-    font-size: var(--t-m);
-    font-weight: 600;
-    letter-spacing: -0.01em;
-  }
-  .shelf-title .n {
-    color: var(--muted);
-  }
-  .shelf-nav {
-    display: flex;
-    gap: 2px;
-  }
-  .shelf-nav button {
-    width: 40px;
-    height: 36px;
-    border: 0;
-    border-radius: var(--radius);
-    background: transparent;
-    color: var(--muted);
-    font-size: 1.5rem;
-    line-height: 1;
-    cursor: pointer;
-    transition: color 0.3s, background-color 0.3s, translate 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-  }
-  .shelf-nav button:hover,
-  .shelf-nav button:focus-visible {
-    color: var(--ink);
-    background: var(--raised);
-  }
-  .shelf-nav button:first-child:hover {
-    translate: -2px 0;
-  }
-  .shelf-nav button:last-child:hover {
-    translate: 2px 0;
-  }
-  .cards {
-    display: flex;
-    gap: clamp(10px, 1.2vw, 16px);
-    margin: 0;
-    padding: 6px var(--gutter) 14px;
+    padding: 0;
     list-style: none;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    scroll-padding-inline: var(--gutter);
-    scrollbar-width: none;
-    overscroll-behavior-x: contain;
   }
-  .cards::-webkit-scrollbar {
-    display: none;
+  /* With a player open, keep reading order so it opens where it was. */
+  .grid.has-open {
+    grid-auto-flow: row;
   }
-  .cards li {
-    flex: 0 0 clamp(240px, 23vw, 380px);
-    scroll-snap-align: start;
+  .grid.has-open .tile.lg.right {
+    grid-column: span 7;
   }
-  .card {
-    display: grid;
-    gap: 8px;
-    text-decoration: none;
-  }
-  .thumb {
+  .tile {
     position: relative;
-    display: block;
-    aspect-ratio: 16 / 9;
-    border-radius: var(--radius);
+    grid-column: span 5;
+    grid-row: span 2;
+    border-radius: 8px;
     overflow: hidden;
     background: #000;
-    transition: translate 0.45s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.45s;
+    box-shadow: 0 18px 40px -20px rgba(0, 0, 0, 0.9);
   }
-  .thumb img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    opacity: 0.78;
-    transition: opacity 0.4s, scale 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+  .tile.lg {
+    grid-column: span 7;
+    grid-row: span 4;
   }
-  /* Kind colour: a thin bar along the bottom edge, fading out to the right. */
-  .thumb::before {
-    content: '';
+  .tile.lg.right {
+    grid-column: 6 / span 7;
+  }
+  .tile.open {
+    grid-column: 1 / -1;
+    grid-row: span var(--open-rows);
+    z-index: 2;
+  }
+  .tile-btn {
     position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 1;
-    height: 3px;
-    background: linear-gradient(90deg, var(--k), transparent);
-    transform: scaleX(0.25);
-    transform-origin: 0 50%;
-    transition: transform 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+    inset: 0;
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
   }
-  /* Selected: a hairline edge lit from the top left, and a soft lift. */
-  .thumb::after {
+  .tile-btn :global(.gpu-video) {
+    transition: scale 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .tile.active .tile-btn :global(.gpu-video) {
+    scale: 1.03;
+  }
+  .tile-shade {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(0deg, rgba(10, 11, 13, 0.82) 0%, rgba(10, 11, 13, 0.2) 38%, transparent 60%);
+    transition: opacity 0.5s;
+  }
+  .tile.active .tile-shade {
+    opacity: 0.45;
+  }
+  /* Selected edge: a hairline lit from the top left. */
+  .tile::after {
     content: '';
     position: absolute;
     inset: 0;
+    z-index: 3;
     border-radius: inherit;
     padding: 1px;
-    background: linear-gradient(135deg, rgba(255, 246, 228, 0.95) 0%, rgba(255, 246, 228, 0.35) 30%, rgba(255, 246, 228, 0.04) 62%, rgba(255, 246, 228, 0.18) 100%);
+    background: linear-gradient(135deg, rgba(235, 238, 243, 0.7), rgba(235, 238, 243, 0.12) 35%, transparent 65%, rgba(235, 238, 243, 0.1));
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     -webkit-mask-composite: xor;
     mask-composite: exclude;
     opacity: 0;
-    transition: opacity 0.35s;
+    transition: opacity 0.4s;
     pointer-events: none;
   }
-  .card:hover .thumb,
-  .card:focus-visible .thumb,
-  .card.on .thumb {
-    translate: 0 -3px;
-    box-shadow: 0 14px 28px -10px rgba(0, 0, 0, 0.95), 0 3px 8px rgba(0, 0, 0, 0.5);
-  }
-  .card:hover .thumb img,
-  .card:focus-visible .thumb img,
-  .card.on .thumb img {
-    opacity: 1;
-    scale: 1.04;
-  }
-  .card:hover .thumb::before,
-  .card:focus-visible .thumb::before,
-  .card.on .thumb::before {
-    transform: scaleX(1);
-  }
-  .card:hover .thumb::after,
-  .card:focus-visible .thumb::after,
-  .card.on .thumb::after {
+  .tile.active::after,
+  .tile:focus-within::after {
     opacity: 1;
   }
-  .card:focus-visible {
-    outline: none;
+  .tile-meta {
+    position: absolute;
+    left: clamp(12px, 1.4vw, 20px);
+    right: clamp(12px, 1.4vw, 20px);
+    bottom: clamp(10px, 1.2vw, 18px);
+    display: grid;
+    gap: 6px;
+    transition: translate 0.6s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.4s;
   }
-  .card:focus-visible .thumb {
-    outline: 2px solid var(--ink);
-    outline-offset: 3px;
+  .tile.active .tile-meta {
+    translate: 0 4px;
+    opacity: 0.85;
   }
-  .card-title {
-    font-size: clamp(1.4rem, 0.9rem + 1vw, 2rem);
-    opacity: 0.82;
-    transition: opacity 0.35s;
+  .tile-title {
+    font-size: clamp(1.3rem, 0.8rem + 1.2vw, 2.1rem);
   }
-  .card:hover .card-title,
-  .card.on .card-title {
-    opacity: 1;
+  .tile.lg .tile-title {
+    font-size: clamp(1.8rem, 1rem + 2.2vw, 3.4rem);
   }
-  .card-meta {
+  .tile-sub {
     display: flex;
-    gap: 1.1em;
-    margin-top: -2px;
+    align-items: center;
+    gap: 8px;
+    color: #b9bdc5;
+  }
+  .tile-sub .dim {
+    color: var(--muted);
+  }
+  .tile-btn:focus-visible {
+    outline: none;
   }
 
   /* ---------- Phone ---------- */
   @media (max-width: 860px) {
-    .stage-screen {
-      height: auto;
-      min-height: 0;
+    .grid {
+      grid-template-columns: minmax(0, 1fr);
+      grid-auto-rows: auto;
+      grid-auto-flow: row;
+      gap: 10px;
+    }
+    .tile,
+    .tile.lg,
+    .tile.lg.right {
+      grid-column: 1;
+      grid-row: auto;
       aspect-ratio: 16 / 9;
     }
-    .dial {
-      bottom: 10px;
+    .tile.open {
+      grid-column: 1;
+      grid-row: auto;
+      aspect-ratio: auto;
+      height: calc((100vw - var(--gutter) * 2) * 9 / 16 + 64px);
+      margin-inline: calc(var(--gutter) * -1);
+      height: calc(100vw * 9 / 16 + 64px);
+      border-radius: 0;
     }
-    .stage-copy {
-      gap: 10px;
-      padding: 14px var(--gutter) 0;
-    }
-    .stage-title {
-      font-size: clamp(2.2rem, 11vw, 3.4rem);
-    }
-    .stage-logline {
-      font-size: var(--t-s);
-      text-shadow: none;
-      color: var(--muted);
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-    }
-    .stage-actions .cta {
-      min-height: 36px;
-    }
-    .guide {
-      padding-top: 32px;
-    }
-    .statement {
-      font-size: 1.15rem;
-      max-width: 30ch;
-    }
-    .shelf-nav {
-      display: none;
-    }
-    .shelf-title {
-      font-size: 1.05rem;
-    }
-    .cards li {
-      flex-basis: 58vw;
-    }
-    .card-title {
-      font-size: 1.3rem;
-    }
-    .card-meta {
-      font-size: 10px;
+    .tile-title,
+    .tile.lg .tile-title {
+      font-size: 1.5rem;
     }
   }
 </style>

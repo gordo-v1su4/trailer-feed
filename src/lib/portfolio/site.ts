@@ -14,18 +14,19 @@
  */
 import { featuredTake, type Project, type Take } from '$lib/ui/studio.svelte';
 
-export type Kind = 'trailer' | 'commercial' | 'idea';
+export type Kind = 'trailer' | 'commercial' | 'music' | 'idea';
 
 export const KINDS: { kind: Kind; label: string; plural: string }[] = [
   { kind: 'trailer', label: 'Trailer', plural: 'Trailers' },
   { kind: 'commercial', label: 'Commercial', plural: 'Commercials' },
+  { kind: 'music', label: 'Music video', plural: 'Music videos' },
   { kind: 'idea', label: 'Idea', plural: 'Ideas' },
 ];
 
 /** Used only while a project's server `format` is empty. Keyed by run id. */
 const KIND_OVERRIDES: Record<string, Kind> = {
   'review-a8b0c8d0d881ae4796432882b93a1d8d': 'idea', // Cold Chain (assumed)
-  'review-9fc314a1a609125727986184d32ade41': 'idea', // Feeling This Way (assumed)
+  'review-9fc314a1a609125727986184d32ade41': 'music', // Feeling This Way (assumed from the title)
 };
 
 /**
@@ -59,6 +60,7 @@ export function kindOf(project: Project): Kind {
   const format = (project.detail.format || project.summary.format || '').toLowerCase().trim();
   if (format === 'trailer') return 'trailer';
   if (format === 'commercial') return 'commercial';
+  if (format === 'music video') return 'music';
   if (format) return 'idea';
   return KIND_OVERRIDES[project.runId] ?? 'trailer';
 }
