@@ -199,7 +199,7 @@
     bottom: 5px;
     height: 2px;
     border-radius: 1px;
-    background: var(--k, #c9ccd2);
+    background: #c9ccd2;
     transform: scaleX(0);
     transform-origin: 0 50%;
     transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);

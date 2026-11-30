@@ -69,6 +69,17 @@
   const active = $derived(channels.find((c) => c.project.runId === (openId ?? activeId)) ?? channels[0]);
   const ambientVideo = $derived(openId ? openVideo : activeId ? (tileVideos[activeId] ?? null) : null);
 
+  /** Playhead of the previewing tile, for its thin progress line. */
+  let progress = $state(0);
+  $effect(() => {
+    const video = activeId && !openId ? tileVideos[activeId] : null;
+    progress = 0;
+    if (!video) return;
+    const update = () => (progress = video.duration ? video.currentTime / video.duration : 0);
+    video.addEventListener('timeupdate', update);
+    return () => video.removeEventListener('timeupdate', update);
+  });
+
   function srcOf(channel: Channel) {
     return gpuTest ? TEST_CLIP : channel.take?.artifact.media_url;
   }
@@ -78,33 +89,31 @@
    * phones two; the cycle mixes big squares, wides, talls and small tiles and
    * the grid packs them densely.
    */
-  const DESK = [
-    [3, 3],
-    [2, 1],
-    [1, 1],
-    [2, 2],
-    [1, 1],
-    [1, 1],
-  ];
-  const PHONE = [
-    [2, 2],
-    [1, 1],
-    [1, 1],
-    [1, 2],
-    [1, 1],
-    [1, 1],
-  ];
+  /**
+   * Every tile is 16:9: shapes are 1x1, 2x2 or 3x3 cells of a 16:9 grid.
+   * Full blocks of seven fill six columns by three rows exactly (one 3x3,
+   * one 2x2, five 1x1); a short wall uses four columns (two 2x2, then 1x1).
+   * Phones: one 2x2 then two 1x1, repeating.
+   */
+  const BLOCK = [3, 2, 1, 1, 1, 1, 1];
+  const SHORT = [2, 2, 1, 1, 1, 1];
+  const cols = $derived(channels.length < 7 ? 4 : 6);
+  function cells(i: number) {
+    if (channels.length < 7) return SHORT[i] ?? 1;
+    const full = Math.floor(channels.length / 7) * 7;
+    return i < full ? BLOCK[i % 7] : 1;
+  }
   /** With a player open the rest step down (one medium, then small) so they wrap around it. */
   function shape(i: number, around = -1) {
+    const p = i % 3 === 0 ? 2 : 1;
     if (around >= 0 && !phone.matches) {
-      const [c, r] = around === 0 ? [2, 2] : [1, 1];
-      return `--c: ${c}; --r: ${r}; --pc: 1; --pr: 1;`;
+      const n = around === 0 && cols === 6 ? 2 : 1;
+      return `--n: ${n}; --p: 1;`;
     }
-    const [c, r] = DESK[i % DESK.length];
-    const [pc, pr] = PHONE[i % PHONE.length];
-    // Every other group hangs its big tile on the right.
-    const start = i % DESK.length === 0 && Math.floor(i / DESK.length) % 2 === 1 ? '4' : 'auto';
-    return `--c: ${c}; --r: ${r}; --pc: ${pc}; --pr: ${pr}; --cs: ${start};`;
+    const n = cells(i);
+    // Every other block hangs its big tile on the right.
+    const start = n === 3 && Math.floor(i / 7) % 2 === 1 ? '4' : 'auto';
+    return `--n: ${n}; --p: ${p}; --cs: ${start};`;
   }
 
   /** Open a tile where it stands: it grows from its own row and side, and the rest pack around it. */
@@ -116,13 +125,13 @@
     if (id && grid) {
       const tile = grid.querySelector<HTMLElement>(`[data-flip-id="${id}"]`);
       const styles = getComputedStyle(grid);
-      const row = parseFloat(styles.gridAutoRows) || 100;
-      const gap = parseFloat(styles.rowGap) || 10;
+      const gap = parseFloat(styles.columnGap) || 10;
       const top = (tile?.offsetTop ?? 0) - grid.offsetTop;
       const left = (tile?.offsetLeft ?? 0) - grid.offsetLeft;
-      const columns = phone.matches ? 2 : 6;
+      const columns = phone.matches ? 2 : cols;
       const span = phone.matches ? 2 : 4;
       const colWidth = (grid.clientWidth - gap * (columns - 1)) / columns;
+      const row = colWidth * 0.5625;
       const startCol = Math.round(left / (colWidth + gap)) + 1;
       openAt = {
         row: Math.max(1, Math.round(top / (row + gap)) + 1),
@@ -135,17 +144,36 @@
     openId = id;
     if (id) activeId = id;
     await tick();
+    renumber();
     if (state) Flip.from(state, { duration: 0.8, ease: 'expo.inOut', nested: true, scale: false });
     if (id) {
+      // Snap the player to just under the header.
       const tile = grid?.querySelector<HTMLElement>(`[data-flip-id="${id}"]`);
       if (tile) {
-        const rect = tile.getBoundingClientRect();
-        if (rect.top < 64 || rect.bottom > innerHeight) {
-          window.scrollTo({ top: rect.top + scrollY - 76, behavior: reducedMotion() ? 'auto' : 'smooth' });
-        }
+        const top = tile.offsetTop + (tile.offsetParent as HTMLElement | null)!.getBoundingClientRect().top + scrollY;
+        window.scrollTo({ top: top - 68, behavior: reducedMotion() ? 'auto' : 'smooth' });
       }
     }
   }
+
+  /** Numbers follow what you see: left to right, top to bottom, after every reshuffle. */
+  let order = $state<Record<string, number>>({});
+  function renumber() {
+    if (!grid) return;
+    const tiles = [...grid.querySelectorAll<HTMLElement>('[data-flip-id]')];
+    const placed = tiles.map((t) => ({ id: t.dataset.flipId!, top: t.offsetTop, left: t.offsetLeft }));
+    placed.sort((a, b) => a.top - b.top || a.left - b.left);
+    order = Object.fromEntries(placed.map((t, n) => [t.id, n + 1]));
+  }
+  $effect(() => {
+    const el = grid;
+    if (!el) return;
+    void channels.length;
+    void tick().then(renumber);
+    const ro = new ResizeObserver(() => renumber());
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
 
   // Phones: the tile nearest the middle of the screen previews itself.
   $effect(() => {
@@ -184,12 +212,27 @@
 <div class="wall">
   <h1 class="sr-only">Trailer Feed</h1>
 
+  {#if loaded && channels.length}
+    <!-- A slow crawl of what is on, like a broadcast ticker. -->
+    <div class="ticker" aria-hidden="true" style={`--secs: ${Math.max(30, channels.length * 5)}s`}>
+      <div class="ticker-track">
+        {#each [0, 1] as copy (copy)}
+          <span class="ticker-run">
+            {#each channels as c (c.project.runId)}
+              <span class="ticker-item">{c.project.title}</span>
+            {/each}
+          </span>
+        {/each}
+      </div>
+    </div>
+  {/if}
+
   {#if !loaded}
     <div class="loading"><span class="loading-bars"><Bars /></span></div>
   {:else if !channels.length}
     <p class="empty muted">Nothing here yet.</p>
   {:else}
-    <ul class="grid" bind:this={grid}>
+    <ul class="grid" class:has-open={!!openId} bind:this={grid} style={`--cols: ${cols}`}>
       {#each channels as channel, i (channel.project.runId)}
         {@const id = channel.project.runId}
         {@const isOpen = openId === id}
@@ -216,7 +259,8 @@
             >
               <GpuVideo eager={i === 0} src={srcOf(channel)} preload={hover.matches ? 'auto' : 'metadata'} poster={channel.poster} playing={isActive} vignette={0.3} bind:video={tileVideos[id]} />
               <span class="tile-shade" aria-hidden="true"></span>
-              <span class="tile-no mono" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
+              <span class="tile-no mono" aria-hidden="true">{String(order[id] ?? i + 1).padStart(2, '0')}</span>
+              {#if isActive}<span class="tile-progress" style={`--p: ${progress}`} aria-hidden="true"></span>{/if}
               <span class="tile-meta">
                 <span class="tile-title display">{channel.project.title}</span>
               </span>
@@ -235,6 +279,56 @@
     max-width: 1680px;
     margin: 0 auto;
     padding: calc(var(--header) + var(--safe-t) + 10px) var(--gutter) clamp(40px, 6vw, 80px);
+  }
+  .ticker {
+    position: relative;
+    overflow: hidden;
+    margin: 0 calc(var(--gutter) * -1) 10px;
+    padding: 6px 0;
+    border-block: 1px solid rgba(201, 204, 210, 0.07);
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  }
+  .ticker-track {
+    display: flex;
+    width: max-content;
+    animation: crawl var(--secs) linear infinite;
+  }
+  .ticker-run {
+    display: flex;
+    flex: none;
+  }
+  .ticker-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 22px;
+    font: 500 10.5px / 1.6 var(--f-mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  @keyframes crawl {
+    to {
+      transform: translateX(-50%);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ticker-track {
+      animation: none;
+    }
+  }
+  /* Playhead line: fades in from the start, solid at the head. */
+  .tile-progress {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    z-index: 2;
+    height: 2px;
+    width: calc(var(--p) * 100%);
+    background: linear-gradient(90deg, transparent, rgba(226, 229, 234, 0.95));
+    pointer-events: none;
   }
   .loading {
     display: grid;
@@ -256,10 +350,10 @@
   /* ---------- The wall: six 16:9 columns, packed densely ---------- */
   .grid {
     --gap: 10px;
-    --cols: 6;
     container-type: inline-size;
     display: grid;
     grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+    /* One 16:9 cell; shapes span whole squares of cells, so every tile stays 16:9. */
     grid-auto-rows: calc((100cqi - (var(--cols) - 1) * var(--gap)) / var(--cols) * 0.5625);
     grid-auto-flow: dense;
     gap: var(--gap);
@@ -269,18 +363,16 @@
   }
   .tile {
     position: relative;
-    grid-column: var(--cs, auto) / span var(--c);
-    grid-row: span var(--r);
-    border-radius: 14px;
+    grid-column: var(--cs, auto) / span var(--n);
+    grid-row: span var(--n);
+    border-radius: 10px;
     overflow: hidden;
     background: #05060a;
-    box-shadow: 0 16px 34px -18px rgba(0, 0, 0, 0.95);
   }
   .tile.open {
     grid-column: var(--col, 1) / span 4;
     grid-row: var(--row, auto) / span 4;
     z-index: 2;
-    box-shadow: 0 30px 60px -24px rgba(0, 0, 0, 0.95);
   }
   .tile-btn {
     position: absolute;
@@ -306,27 +398,6 @@
   }
   .tile.active .tile-shade {
     opacity: 0.55;
-  }
-  /* Selected edge: a hairline lit from the top left. */
-  .tile::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 3;
-    border-radius: inherit;
-    padding: 1px;
-    background: linear-gradient(135deg, rgba(235, 238, 243, 0.75), rgba(235, 238, 243, 0.12) 35%, transparent 65%, rgba(235, 238, 243, 0.1));
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
-    opacity: 0.25;
-    transition: opacity 0.4s;
-    pointer-events: none;
-  }
-  .tile.active::after,
-  .tile:focus-within::after {
-    opacity: 1;
   }
   .tile-no {
     position: absolute;
@@ -356,8 +427,8 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .tile[style*='--c: 3'] .tile-title,
-  .tile[style*='--c: 2; --r: 2'] .tile-title {
+  .tile[style*='--n: 3'] .tile-title,
+  .tile[style*='--n: 2'] .tile-title {
     font-size: clamp(1.5rem, 0.8rem + 1.8vw, 2.8rem);
   }
   .tile-btn:focus-visible {
@@ -367,28 +438,30 @@
   /* ---------- Phone: two columns, same packing ---------- */
   @media (max-width: 860px) {
     .grid {
-      --cols: 2;
+      --cols: 2 !important;
       --gap: 8px;
     }
     .tile {
-      grid-column: span var(--pc);
-      grid-row: span var(--pr);
-      border-radius: 12px;
+      grid-column: span var(--p);
+      grid-row: span var(--p);
+      border-radius: 8px;
     }
     .tile.open {
       grid-column: 1 / span 2;
-      grid-row: var(--row, auto) / span 2;
+      grid-row: span 2;
     }
     .tile-title {
       font-size: 1.05rem;
     }
-    .tile[style*='--pc: 2; --pr: 2'] .tile-title {
+    .tile[style*='--p: 2'] .tile-title {
       font-size: 1.8rem;
     }
     .tile-no {
-      top: 7px;
-      left: 7px;
-      font-size: 9px;
+      top: 6px;
+      left: 6px;
+      padding: 1px 4px;
+      border-radius: 4px;
+      font-size: 8px;
     }
     .tile-meta {
       left: 9px;

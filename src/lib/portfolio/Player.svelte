@@ -2,7 +2,7 @@
   import GpuVideo from './GpuVideo.svelte';
   import PlayerIcon from './PlayerIcon.svelte';
   import { tune } from './motion';
-  import { kindLabel, timecode, type Channel } from './site';
+  import { timecode, type Channel } from './site';
 
   /**
    * The open player for one channel: the picture, standard icon controls, a
@@ -129,9 +129,7 @@
         <span class="time mono">{timecode(current)} / {timecode(duration)}</span>
       </div>
       <div class="title-line">
-        <span class="swatch"></span>
         <span class="t">{channel.project.title}</span>
-        <span class="k">{kindLabel(channel.kind)}</span>
       </div>
       <div class="group">
         {#if takes.length > 1}
@@ -277,10 +275,6 @@
     white-space: nowrap;
     font-weight: 600;
     color: #d6dae1;
-  }
-  .title-line .k {
-    color: var(--muted);
-    white-space: nowrap;
   }
   .ib {
     display: inline-grid;
@@ -457,8 +451,7 @@
   }
 
   @media (max-width: 860px) {
-    .time,
-    .title-line .k {
+    .time {
       display: none;
     }
     .title-line {
