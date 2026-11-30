@@ -19,6 +19,15 @@
   const current = $derived(onHome ? (page.url.searchParams.get('on') ?? 'all') : null);
   const year = new Date().getFullYear();
 
+  /** Category links keep any other settings in the address (e.g. dev ?local). */
+  function categoryHref(kind: string | null) {
+    const params = new URLSearchParams(onHome ? page.url.search : '');
+    if (kind) params.set('on', kind);
+    else params.delete('on');
+    const query = params.toString();
+    return query ? `/?${query}` : '/';
+  }
+
   $effect(() => {
     void studio.ensure();
   });
@@ -32,7 +41,8 @@
   });
 
   onNavigate((nav) => {
-    if (!nav.to || nav.from?.url.pathname === nav.to.url.pathname) return;
+    // A new page or a new category is a channel change; same address is not.
+    if (!nav.to || nav.from?.url.href === nav.to.url.href) return;
     closing = true;
     return channelOut(curtain);
   });
@@ -61,9 +71,9 @@
       <span class="mark-name">Trailer Feed</span>
     </a>
     <nav aria-label="Categories">
-      <a href="/" aria-current={current === 'all' ? 'page' : undefined}>All</a>
+      <a href={categoryHref(null)} aria-current={current === 'all' ? 'page' : undefined}>All</a>
       {#each kinds as k (k.kind)}
-        <a href={`/?on=${k.kind}`} data-kind={k.kind} aria-current={current === k.kind ? 'page' : undefined}><span class="long">{k.plural}</span><span class="short" aria-hidden="true">{k.plural.split(' ')[0]}</span></a>
+        <a href={categoryHref(k.kind)} data-kind={k.kind} aria-current={current === k.kind ? 'page' : undefined}><span class="long">{k.plural}</span><span class="short" aria-hidden="true">{k.plural.split(' ')[0]}</span></a>
       {/each}
     </nav>
   </header>

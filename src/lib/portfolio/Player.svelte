@@ -1,7 +1,7 @@
 <script lang="ts">
   import GpuVideo from './GpuVideo.svelte';
   import PlayerIcon from './PlayerIcon.svelte';
-  import { tune } from './motion';
+  import { crtOn, tune } from './motion';
   import { timecode, type Channel } from './site';
 
   /**
@@ -29,9 +29,9 @@
   let current = $state(0);
   let duration = $state(0);
 
-  // Opening tunes in.
+  // Opening switches the set on.
   $effect(() => {
-    if (frame) tune(frame);
+    if (frame) crtOn(frame);
   });
 
   $effect(() => {

@@ -34,6 +34,35 @@ export function tune(screen: HTMLElement | null | undefined) {
   return tl;
 }
 
+/**
+ * CRT power-on inside one frame: the picture opens from a glowing line,
+ * then the signal rolls through it.
+ */
+export function crtOn(frame: HTMLElement | null | undefined) {
+  if (!frame || reducedMotion()) return;
+  const line = document.createElement('div');
+  line.setAttribute('aria-hidden', 'true');
+  Object.assign(line.style, {
+    position: 'absolute',
+    left: '0',
+    right: '0',
+    top: '50%',
+    height: '2px',
+    marginTop: '-1px',
+    background: '#e2e5ea',
+    boxShadow: '0 0 22px 4px rgba(226, 229, 234, 0.85)',
+    zIndex: '4',
+    pointerEvents: 'none',
+  });
+  frame.appendChild(line);
+  gsap
+    .timeline({ onComplete: () => line.remove() })
+    .fromTo(line, { scaleX: 0 }, { scaleX: 1, duration: 0.22, ease: ease.lock }, 0)
+    .fromTo(frame, { clipPath: 'inset(49.5% 0 49.5% 0)' }, { clipPath: 'inset(0% 0 0% 0)', duration: 0.55, ease: 'expo.inOut' }, 0.16)
+    .to(line, { autoAlpha: 0, duration: 0.25 }, 0.42)
+    .add(() => tune(frame), 0.3);
+}
+
 /** Display titles arrive stretched wide and lock to their condensed cut. */
 export function lockTitle(el: HTMLElement | null | undefined, delay = 0) {
   if (!el || reducedMotion()) return;
