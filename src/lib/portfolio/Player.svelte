@@ -11,8 +11,9 @@
   let {
     channel,
     onclose,
+    overlay = false,
     video = $bindable(),
-  }: { channel: Channel; onclose?: () => void; video?: HTMLVideoElement | null } = $props();
+  }: { channel: Channel; onclose?: () => void; overlay?: boolean; video?: HTMLVideoElement | null } = $props();
 
   const takes = $derived(channel.project.takes);
   let pickedId = $state<string | null>(null);
@@ -100,7 +101,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="player" bind:this={root} data-kind={channel.kind}>
+<div class="player" class:overlay class:paused={!playing} bind:this={root} data-kind={channel.kind}>
   <div
     class="frame"
     bind:this={frame}
@@ -429,6 +430,30 @@
     border-radius: 3px;
     background: rgba(0, 0, 0, 0.65);
     color: #d6dae1;
+  }
+
+  /* Overlay: the picture fills the tile; controls float over its foot and
+     fade out while the pointer is away. */
+  .player.overlay {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .player.overlay .controls {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    padding-top: 28px;
+    background: linear-gradient(0deg, rgba(6, 7, 10, 0.9), rgba(6, 7, 10, 0.55) 55%, transparent);
+    transition: opacity 0.35s;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .player.overlay:not(:hover):not(:focus-within):not(.paused) .controls {
+      opacity: 0;
+    }
+  }
+  .player.overlay .drawer {
+    bottom: 76px;
   }
 
   @media (max-width: 860px) {

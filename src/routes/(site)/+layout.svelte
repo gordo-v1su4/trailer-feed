@@ -150,18 +150,16 @@
   }
   .mark-name {
     font-family: var(--f-display);
-    font-weight: 700;
-    font-stretch: 62%;
-    font-variation-settings: 'wdth' 62;
-    font-size: 1.3rem;
+    font-weight: 400;
+    font-size: 1.55rem;
     text-transform: uppercase;
-    letter-spacing: 0.01em;
+    letter-spacing: 0.04em;
     line-height: 1;
     color: #d3d6dc;
   }
   nav {
     display: flex;
-    gap: clamp(14px, 2vw, 26px);
+    gap: 4px;
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -169,13 +167,21 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
-    font-size: var(--t-s);
-    font-weight: 500;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font: 500 11px / 1 var(--f-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
     color: var(--muted);
     text-decoration: none;
     white-space: nowrap;
-    transition: color 0.25s;
+    transition: color 0.25s, background-color 0.25s, border-color 0.25s;
+  }
+  nav a[aria-current='page'] {
+    background: rgba(201, 204, 210, 0.1);
+    border-color: rgba(201, 204, 210, 0.16);
   }
   nav a:hover,
   nav a:focus-visible,
@@ -188,7 +194,9 @@
     position: absolute;
     left: 0;
     right: 0;
-    bottom: 8px;
+    left: 12px;
+    right: 12px;
+    bottom: 5px;
     height: 2px;
     border-radius: 1px;
     background: var(--k, #c9ccd2);

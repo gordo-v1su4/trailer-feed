@@ -8,14 +8,14 @@
   import GpuVideo from '$lib/portfolio/GpuVideo.svelte';
   import Player from '$lib/portfolio/Player.svelte';
   import { reducedMotion } from '$lib/portfolio/motion';
-  import { channelsOf, KINDS, kindLabel, site, type Channel } from '$lib/portfolio/site';
+  import { channelsOf, kindLabel, site, type Channel } from '$lib/portfolio/site';
   import { plural, studio } from '$lib/ui/studio.svelte';
   import { mediaQuery } from '$lib/viewport.svelte';
 
   gsap.registerPlugin(Flip);
 
-  const desktop = mediaQuery('(min-width: 861px)');
   const hover = mediaQuery('(hover: hover) and (pointer: fine)');
+  const phone = mediaQuery('(max-width: 860px)');
   /** Dev only: `?gputest` plays a same-origin file so the WebGPU path can be checked locally. */
   const gpuTest = import.meta.env.DEV && page.url.searchParams.has('gputest');
   const TEST_CLIP = '/data/comparisons/2026-07-pink-room-two-part-teaser-001/media/sora-2-001.mp4';
@@ -26,15 +26,15 @@
       .reverse()
       .filter((c) => !filter || c.kind === filter),
   );
-  const heading = $derived(KINDS.find((k) => k.kind === filter)?.plural ?? 'All work');
 
   let activeId = $state<string | null>(null);
   let openId = $state<string | null>(null);
+  let openAt = $state<{ row: number; col: number } | null>(null);
   let openVideo = $state<HTMLVideoElement | null>(null);
   const tileVideos = $state<Record<string, HTMLVideoElement | null>>({});
   let grid = $state<HTMLElement | null>(null);
-  let openRows = $state(6);
 
+  const others = $derived(channels.filter((c) => c.project.runId !== openId));
   const active = $derived(channels.find((c) => c.project.runId === (openId ?? activeId)) ?? channels[0]);
   const ambientVideo = $derived(openId ? openVideo : activeId ? (tileVideos[activeId] ?? null) : null);
 
@@ -42,45 +42,75 @@
     return gpuTest ? TEST_CLIP : channel.take?.artifact.media_url;
   }
 
-  /** Bento rhythm: a large tile then two small, mirrored on the next row. */
-  function size(i: number) {
-    const step = i % 6;
-    if (step === 0) return 'lg';
-    if (step === 3) return 'lg right';
-    return 'sm';
+  /**
+   * Tile shapes, in grid cells (each cell is 16:9). Desktop runs six columns,
+   * phones two; the cycle mixes big squares, wides, talls and small tiles and
+   * the grid packs them densely.
+   */
+  const DESK = [
+    [3, 3],
+    [2, 1],
+    [1, 1],
+    [2, 2],
+    [1, 1],
+    [1, 1],
+  ];
+  const PHONE = [
+    [2, 2],
+    [1, 1],
+    [1, 1],
+    [1, 2],
+    [1, 1],
+    [1, 1],
+  ];
+  /** With a player open the rest step down (one medium, then small) so they wrap around it. */
+  function shape(i: number, around = -1) {
+    if (around >= 0 && !phone.matches) {
+      const [c, r] = around === 0 ? [2, 2] : [1, 1];
+      return `--c: ${c}; --r: ${r}; --pc: 1; --pr: 1;`;
+    }
+    const [c, r] = DESK[i % DESK.length];
+    const [pc, pr] = PHONE[i % PHONE.length];
+    return `--c: ${c}; --r: ${r}; --pc: ${pc}; --pr: ${pr};`;
   }
 
-  // The open tile spans enough grid rows for a 16:9 picture plus its controls.
-  $effect(() => {
-    const el = grid;
-    if (!el) return;
-    const measure = () => {
-      const styles = getComputedStyle(el);
-      const row = parseFloat(styles.gridAutoRows) || 120;
-      const gap = parseFloat(styles.rowGap) || 12;
-      const height = (el.clientWidth * 9) / 16 + 64;
-      openRows = Math.max(2, Math.round((height + gap) / (row + gap)));
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  });
-
+  /** Open a tile where it stands: it grows from its own row and side, and the rest pack around it. */
   async function setOpen(id: string | null) {
     if (id === openId) return;
-    const tiles = grid?.querySelectorAll('[data-flip-id]');
+    const tiles = grid?.querySelectorAll<HTMLElement>('[data-flip-id]');
     const state = tiles && !reducedMotion() ? Flip.getState(tiles) : null;
+
+    if (id && grid) {
+      const tile = grid.querySelector<HTMLElement>(`[data-flip-id="${id}"]`);
+      const styles = getComputedStyle(grid);
+      const row = parseFloat(styles.gridAutoRows) || 100;
+      const gap = parseFloat(styles.rowGap) || 10;
+      const top = (tile?.offsetTop ?? 0) - grid.offsetTop;
+      const left = (tile?.offsetLeft ?? 0) - grid.offsetLeft;
+      const columns = phone.matches ? 2 : 6;
+      const span = phone.matches ? 2 : 4;
+      const colWidth = (grid.clientWidth - gap * (columns - 1)) / columns;
+      const startCol = Math.round(left / (colWidth + gap)) + 1;
+      openAt = {
+        row: Math.max(1, Math.round(top / (row + gap)) + 1),
+        col: Math.min(startCol, columns - span + 1),
+      };
+    } else {
+      openAt = null;
+    }
+
     openId = id;
     if (id) activeId = id;
     await tick();
-    if (state) {
-      Flip.from(state, { duration: 0.75, ease: 'expo.inOut', nested: true, scale: false });
-    }
+    if (state) Flip.from(state, { duration: 0.8, ease: 'expo.inOut', nested: true, scale: false });
     if (id) {
       const tile = grid?.querySelector<HTMLElement>(`[data-flip-id="${id}"]`);
-      const top = (tile?.getBoundingClientRect().top ?? 0) + window.scrollY - 72;
-      window.scrollTo({ top, behavior: reducedMotion() ? 'auto' : 'smooth' });
+      if (tile) {
+        const rect = tile.getBoundingClientRect();
+        if (rect.top < 64 || rect.bottom > innerHeight) {
+          window.scrollTo({ top: rect.top + scrollY - 76, behavior: reducedMotion() ? 'auto' : 'smooth' });
+        }
+      }
     }
   }
 
@@ -94,7 +124,7 @@
           if (entry.isIntersecting) activeId = (entry.target as HTMLElement).dataset.flipId ?? null;
         }
       },
-      { rootMargin: '-40% 0px -40% 0px' },
+      { rootMargin: '-42% 0px -42% 0px' },
     );
     grid.querySelectorAll('[data-flip-id]').forEach((tile) => io.observe(tile));
     return () => io.disconnect();
@@ -104,11 +134,12 @@
   $effect(() => {
     void filter;
     openId = null;
+    openAt = null;
   });
 </script>
 
 <svelte:head>
-  <title>Trailer Feed: AI-directed trailers, commercials and ideas</title>
+  <title>Trailer Feed</title>
   <link rel="canonical" href={site.url + '/'} />
   <meta property="og:title" content="Trailer Feed" />
   <meta property="og:description" content={site.description} />
@@ -118,26 +149,29 @@
 <Ambient video={ambientVideo} poster={active?.poster} />
 
 <div class="wall">
-  <header class="intro">
-    <h1 class="display">{heading}</h1>
-    <p class="meta">
-      {#if studio.loaded}{plural(channels.length, 'piece')}, {plural(channels.reduce((n, c) => n + c.project.takes.length, 0), 'take')}{:else}Tuning in{/if}
-    </p>
-  </header>
+  <h1 class="sr-only">Trailer Feed</h1>
 
   {#if !studio.loaded}
     <div class="loading"><span class="loading-bars"><Bars /></span></div>
   {:else if !channels.length}
     <p class="empty muted">Nothing here yet.</p>
   {:else}
-    <ul class="grid" class:has-open={!!openId} bind:this={grid} style={`--open-rows: ${openRows}`}>
-      {#each channels as channel (channel.project.runId)}
+    <ul class="grid" bind:this={grid}>
+      {#each channels as channel, i (channel.project.runId)}
         {@const id = channel.project.runId}
         {@const isOpen = openId === id}
         {@const isActive = activeId === id && !openId}
-        <li class="tile {size(channels.indexOf(channel))}" class:open={isOpen} class:active={isActive} data-flip-id={id} data-kind={channel.kind}>
+        {@const around = openId && !isOpen ? others.indexOf(channel) : -1}
+        <li
+          class="tile"
+          class:open={isOpen}
+          class:active={isActive}
+          data-flip-id={id}
+          data-kind={channel.kind}
+          style={shape(i, around) + (isOpen && openAt ? `--row: ${openAt.row}; --col: ${openAt.col};` : '')}
+        >
           {#if isOpen}
-            <Player {channel} onclose={() => setOpen(null)} bind:video={openVideo} />
+            <Player {channel} overlay onclose={() => setOpen(null)} bind:video={openVideo} />
           {:else}
             <button
               type="button"
@@ -148,17 +182,12 @@
               onpointerleave={(e) => e.pointerType === 'mouse' && activeId === id && (activeId = null)}
               onfocus={() => (activeId = id)}
             >
-              <GpuVideo
-                src={isActive ? srcOf(channel) : undefined}
-                poster={channel.poster}
-                playing={isActive}
-                vignette={0.35}
-                bind:video={tileVideos[id]}
-              />
+              <GpuVideo src={isActive ? srcOf(channel) : undefined} poster={channel.poster} playing={isActive} vignette={0.3} bind:video={tileVideos[id]} />
               <span class="tile-shade" aria-hidden="true"></span>
+              <span class="tile-no mono" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
               <span class="tile-meta">
                 <span class="tile-title display">{channel.project.title}</span>
-                <span class="tile-sub meta"><span class="swatch"></span>{kindLabel(channel.kind)}<span class="dim">{plural(channel.project.takes.length, 'take')}</span></span>
+                <span class="tile-sub mono"><span class="swatch"></span>{kindLabel(channel.kind)}<span class="dim">{plural(channel.project.takes.length, 'take')}</span></span>
               </span>
             </button>
           {/if}
@@ -172,77 +201,55 @@
   .wall {
     position: relative;
     z-index: 1;
-    padding: calc(var(--header) + var(--safe-t) + clamp(20px, 4vw, 56px)) var(--gutter) clamp(48px, 7vw, 96px);
     max-width: 1680px;
     margin: 0 auto;
-  }
-  .intro {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px 24px;
-    margin-bottom: clamp(16px, 2.4vw, 28px);
-  }
-  .intro h1 {
-    font-size: var(--t-xl);
+    padding: calc(var(--header) + var(--safe-t) + 10px) var(--gutter) clamp(40px, 6vw, 80px);
   }
   .loading {
     display: grid;
     place-items: center;
-    min-height: 40vh;
+    min-height: 60vh;
   }
   .loading-bars {
     display: flex;
     width: 120px;
     height: 48px;
-    border-radius: 4px;
+    border-radius: 6px;
     overflow: hidden;
-    opacity: 0.8;
+    opacity: 0.85;
   }
   .empty {
-    min-height: 30vh;
+    min-height: 40vh;
   }
 
-  /* ---------- The wall ---------- */
+  /* ---------- The wall: six 16:9 columns, packed densely ---------- */
   .grid {
-    --gap: 12px;
+    --gap: 10px;
+    --cols: 6;
+    container-type: inline-size;
     display: grid;
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-    grid-auto-rows: clamp(96px, 8.4vw, 148px);
+    grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+    grid-auto-rows: calc((100cqi - (var(--cols) - 1) * var(--gap)) / var(--cols) * 0.5625);
     grid-auto-flow: dense;
     gap: var(--gap);
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  /* With a player open, keep reading order so it opens where it was. */
-  .grid.has-open {
-    grid-auto-flow: row;
-  }
-  .grid.has-open .tile.lg.right {
-    grid-column: span 7;
-  }
   .tile {
     position: relative;
-    grid-column: span 5;
-    grid-row: span 2;
-    border-radius: 8px;
+    grid-column: span var(--c);
+    grid-row: span var(--r);
+    border-radius: 14px;
     overflow: hidden;
-    background: #000;
-    box-shadow: 0 18px 40px -20px rgba(0, 0, 0, 0.9);
-  }
-  .tile.lg {
-    grid-column: span 7;
-    grid-row: span 4;
-  }
-  .tile.lg.right {
-    grid-column: 6 / span 7;
+    background: #05060a;
+    box-shadow: 0 16px 34px -18px rgba(0, 0, 0, 0.95);
   }
   .tile.open {
-    grid-column: 1 / -1;
-    grid-row: span var(--open-rows);
+    grid-column: var(--col, 1) / span 4;
+    grid-row: var(--row, auto) / span 4;
     z-index: 2;
+    box-shadow: 0 30px 60px -24px rgba(0, 0, 0, 0.95);
   }
   .tile-btn {
     position: absolute;
@@ -260,16 +267,16 @@
     transition: scale 0.9s cubic-bezier(0.16, 1, 0.3, 1);
   }
   .tile.active .tile-btn :global(.gpu-video) {
-    scale: 1.03;
+    scale: 1.04;
   }
   .tile-shade {
     position: absolute;
     inset: 0;
-    background: linear-gradient(0deg, rgba(10, 11, 13, 0.82) 0%, rgba(10, 11, 13, 0.2) 38%, transparent 60%);
+    background: linear-gradient(0deg, rgba(6, 7, 10, 0.82) 0%, rgba(6, 7, 10, 0.15) 42%, transparent 62%);
     transition: opacity 0.5s;
   }
   .tile.active .tile-shade {
-    opacity: 0.45;
+    opacity: 0.55;
   }
   /* Selected edge: a hairline lit from the top left. */
   .tile::after {
@@ -279,12 +286,12 @@
     z-index: 3;
     border-radius: inherit;
     padding: 1px;
-    background: linear-gradient(135deg, rgba(235, 238, 243, 0.7), rgba(235, 238, 243, 0.12) 35%, transparent 65%, rgba(235, 238, 243, 0.1));
+    background: linear-gradient(135deg, rgba(235, 238, 243, 0.75), rgba(235, 238, 243, 0.12) 35%, transparent 65%, rgba(235, 238, 243, 0.1));
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     -webkit-mask-composite: xor;
     mask-composite: exclude;
-    opacity: 0;
+    opacity: 0.25;
     transition: opacity 0.4s;
     pointer-events: none;
   }
@@ -292,30 +299,48 @@
   .tile:focus-within::after {
     opacity: 1;
   }
+  .tile-no {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: rgba(6, 7, 10, 0.55);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    color: #c9ccd2;
+    font-size: 10px;
+  }
   .tile-meta {
     position: absolute;
-    left: clamp(12px, 1.4vw, 20px);
-    right: clamp(12px, 1.4vw, 20px);
-    bottom: clamp(10px, 1.2vw, 18px);
+    left: 12px;
+    right: 12px;
+    bottom: 10px;
     display: grid;
-    gap: 6px;
-    transition: translate 0.6s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.4s;
+    gap: 3px;
+    transition: translate 0.6s cubic-bezier(0.16, 1, 0.3, 1);
   }
   .tile.active .tile-meta {
-    translate: 0 4px;
-    opacity: 0.85;
+    translate: 0 -2px;
   }
   .tile-title {
-    font-size: clamp(1.3rem, 0.8rem + 1.2vw, 2.1rem);
+    font-size: clamp(1.1rem, 0.7rem + 0.9vw, 1.7rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .tile.lg .tile-title {
-    font-size: clamp(1.8rem, 1rem + 2.2vw, 3.4rem);
+  .tile[style*='--c: 3'] .tile-title,
+  .tile[style*='--c: 2; --r: 2'] .tile-title {
+    font-size: clamp(1.5rem, 0.8rem + 1.8vw, 2.8rem);
   }
   .tile-sub {
     display: flex;
     align-items: center;
     gap: 8px;
     color: #b9bdc5;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
   }
   .tile-sub .dim {
     color: var(--muted);
@@ -324,33 +349,39 @@
     outline: none;
   }
 
-  /* ---------- Phone ---------- */
+  /* ---------- Phone: two columns, same packing ---------- */
   @media (max-width: 860px) {
     .grid {
-      grid-template-columns: minmax(0, 1fr);
-      grid-auto-rows: auto;
-      grid-auto-flow: row;
-      gap: 10px;
+      --cols: 2;
+      --gap: 8px;
     }
-    .tile,
-    .tile.lg,
-    .tile.lg.right {
-      grid-column: 1;
-      grid-row: auto;
-      aspect-ratio: 16 / 9;
+    .tile {
+      grid-column: span var(--pc);
+      grid-row: span var(--pr);
+      border-radius: 12px;
     }
     .tile.open {
-      grid-column: 1;
-      grid-row: auto;
-      aspect-ratio: auto;
-      height: calc((100vw - var(--gutter) * 2) * 9 / 16 + 64px);
-      margin-inline: calc(var(--gutter) * -1);
-      height: calc(100vw * 9 / 16 + 64px);
-      border-radius: 0;
+      grid-column: 1 / span 2;
+      grid-row: var(--row, auto) / span 2;
     }
-    .tile-title,
-    .tile.lg .tile-title {
-      font-size: 1.5rem;
+    .tile-title {
+      font-size: 1.05rem;
+    }
+    .tile[style*='--pc: 2; --pr: 2'] .tile-title {
+      font-size: 1.8rem;
+    }
+    .tile-no {
+      top: 7px;
+      left: 7px;
+      font-size: 9px;
+    }
+    .tile-meta {
+      left: 9px;
+      right: 9px;
+      bottom: 7px;
+    }
+    .tile-sub {
+      font-size: 9px;
     }
   }
 </style>
