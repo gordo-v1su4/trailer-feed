@@ -134,7 +134,7 @@
       <div class="group">
         {#if takes.length > 1}
           <button type="button" class="takes-toggle" aria-expanded={drawer} onclick={() => (drawer = !drawer)}>
-            {take?.code}<span class="of">/ {takes.length}</span><PlayerIcon name="chevron" size={14} />
+            <span class="code">{take?.code}<span class="of">/{takes.length}</span></span><PlayerIcon name="chevron" size={12} />
           </button>
         {/if}
         <button type="button" class="ib" aria-pressed={!muted} onclick={() => (muted = !muted)} aria-label={muted ? 'Turn sound on' : 'Mute'}><PlayerIcon name={muted ? 'muted' : 'sound'} /></button>
@@ -305,15 +305,18 @@
   .takes-toggle {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    height: 30px;
-    margin-right: 6px;
-    padding: 0 6px 0 10px;
+    gap: 4px;
+    height: 28px;
+    margin-right: 4px;
+    padding: 0 6px 0 9px;
+    white-space: nowrap;
+    flex: none;
     border: 1px solid rgba(201, 204, 210, 0.14);
     border-radius: 4px;
     background: rgba(201, 204, 210, 0.04);
     color: #d6dae1;
-    font: 500 12px / 1 var(--f-text);
+    font: 500 11px / 1 var(--f-mono);
+    font-variant-numeric: tabular-nums;
     cursor: pointer;
     transition: border-color 0.3s, background-color 0.3s;
   }
@@ -451,6 +454,22 @@
   }
 
   @media (max-width: 860px) {
+    .controls {
+      padding: 0 6px 2px;
+    }
+    .bar {
+      gap: 4px;
+    }
+    .ib {
+      width: 32px;
+      height: 34px;
+    }
+    .title-line {
+      display: none;
+    }
+    .bar {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+    }
     .time {
       display: none;
     }
