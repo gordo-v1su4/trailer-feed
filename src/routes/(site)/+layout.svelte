@@ -115,7 +115,8 @@
     z-index: 40;
     inset: 0 0 auto 0;
     height: calc(var(--header) + var(--safe-t));
-    padding: var(--safe-t) var(--gutter) 0;
+    /* Same left and right edge as the wall (max 1680px, centred). */
+    padding: var(--safe-t) max(var(--gutter), calc((100% - 1680px) / 2 + var(--gutter))) 0;
     display: flex;
     align-items: center;
     gap: clamp(20px, 4vw, 48px);
@@ -169,8 +170,7 @@
     align-items: center;
     height: 32px;
     padding: 0 12px;
-    border: 1px solid transparent;
-    border-radius: 8px;
+    border-radius: 6px;
     font: 500 11px / 1 var(--f-mono);
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -180,35 +180,12 @@
     transition: color 0.25s, background-color 0.25s, border-color 0.25s;
   }
   nav a[aria-current='page'] {
-    background: rgba(201, 204, 210, 0.1);
-    border-color: rgba(201, 204, 210, 0.16);
+    font-weight: 600;
   }
   nav a:hover,
   nav a:focus-visible,
   nav a[aria-current='page'] {
     color: #e1e4e9;
-  }
-  /* Current category: a thin bar in its colour draws under the word. */
-  nav a::after {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    left: 12px;
-    right: 12px;
-    bottom: 5px;
-    height: 2px;
-    border-radius: 1px;
-    background: #c9ccd2;
-    transform: scaleX(0);
-    transform-origin: 0 50%;
-    transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
-  }
-  nav a:hover::after {
-    transform: scaleX(0.4);
-  }
-  nav a[aria-current='page']::after {
-    transform: scaleX(1);
   }
 
   .foot {

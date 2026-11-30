@@ -77,6 +77,8 @@ export interface Channel {
   project: Project;
   take: Take | undefined;
   poster: string | undefined;
+  /** True when the project has its own title-card image; the wall then shows no text title. */
+  titleCard?: boolean;
   logline: string;
 }
 
@@ -93,7 +95,8 @@ export function channelsOf(projects: Project[]): Channel[] {
         kind: kindOf(project),
         project,
         take,
-        poster: take?.artifact.thumbnail_url || project.projectThumbnailUrl,
+        poster: project.projectThumbnailUrl || take?.artifact.thumbnail_url,
+        titleCard: !!project.projectThumbnailUrl,
         logline: loglineOf(project),
       };
     });

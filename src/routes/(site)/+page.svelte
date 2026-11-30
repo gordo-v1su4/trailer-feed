@@ -212,20 +212,6 @@
 <div class="wall">
   <h1 class="sr-only">Trailer Feed</h1>
 
-  {#if loaded && channels.length}
-    <!-- A slow crawl of what is on, like a broadcast ticker. -->
-    <div class="ticker" aria-hidden="true" style={`--secs: ${Math.max(30, channels.length * 5)}s`}>
-      <div class="ticker-track">
-        {#each [0, 1] as copy (copy)}
-          <span class="ticker-run">
-            {#each channels as c (c.project.runId)}
-              <span class="ticker-item">{c.project.title}</span>
-            {/each}
-          </span>
-        {/each}
-      </div>
-    </div>
-  {/if}
 
   {#if !loaded}
     <div class="loading"><span class="loading-bars"><Bars /></span></div>
@@ -261,9 +247,11 @@
               <span class="tile-shade" aria-hidden="true"></span>
               <span class="tile-no mono" aria-hidden="true">{String(order[id] ?? i + 1).padStart(2, '0')}</span>
               {#if isActive}<span class="tile-progress" style={`--p: ${progress}`} aria-hidden="true"></span>{/if}
-              <span class="tile-meta">
-                <span class="tile-title display">{channel.project.title}</span>
-              </span>
+              {#if !channel.titleCard}
+                <span class="tile-meta">
+                  <span class="tile-title display">{channel.project.title}</span>
+                </span>
+              {/if}
             </button>
           {/if}
         </li>
@@ -279,45 +267,6 @@
     max-width: 1680px;
     margin: 0 auto;
     padding: calc(var(--header) + var(--safe-t) + 10px) var(--gutter) clamp(40px, 6vw, 80px);
-  }
-  .ticker {
-    position: relative;
-    overflow: hidden;
-    margin: 0 calc(var(--gutter) * -1) 10px;
-    padding: 6px 0;
-    border-block: 1px solid rgba(201, 204, 210, 0.07);
-    -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
-    mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
-  }
-  .ticker-track {
-    display: flex;
-    width: max-content;
-    animation: crawl var(--secs) linear infinite;
-  }
-  .ticker-run {
-    display: flex;
-    flex: none;
-  }
-  .ticker-item {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 22px;
-    font: 500 10.5px / 1.6 var(--f-mono);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--muted);
-    white-space: nowrap;
-  }
-  @keyframes crawl {
-    to {
-      transform: translateX(-50%);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .ticker-track {
-      animation: none;
-    }
   }
   /* Playhead line: fades in from the start, solid at the head. */
   .tile-progress {
@@ -422,14 +371,15 @@
   }
 
   .tile-title {
-    font-size: clamp(1.1rem, 0.7rem + 0.9vw, 1.7rem);
+    font-size: clamp(0.95rem, 0.6rem + 0.7vw, 1.35rem);
+    opacity: 0.88;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .tile[style*='--n: 3'] .tile-title,
   .tile[style*='--n: 2'] .tile-title {
-    font-size: clamp(1.5rem, 0.8rem + 1.8vw, 2.8rem);
+    font-size: clamp(1.2rem, 0.7rem + 1.1vw, 2rem);
   }
   .tile-btn:focus-visible {
     outline: none;
@@ -451,10 +401,10 @@
       grid-row: span 2;
     }
     .tile-title {
-      font-size: 1.05rem;
+      font-size: 0.92rem;
     }
     .tile[style*='--p: 2'] .tile-title {
-      font-size: 1.8rem;
+      font-size: 1.35rem;
     }
     .tile-no {
       top: 6px;
