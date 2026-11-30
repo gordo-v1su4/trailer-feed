@@ -65,6 +65,8 @@ export function localWall() {
   const root = process.env.LOCAL_WALL_DIR || DEFAULT_DIR;
   return {
     name: 'local-wall',
+    // Ahead of SvelteKit, which would otherwise answer /local-wall/* with its 404 page.
+    enforce: /** @type {const} */ ('pre'),
     apply: /** @type {const} */ ('serve'),
     configureServer(server) {
       server.middlewares.use('/local-wall', (req, res, next) => {

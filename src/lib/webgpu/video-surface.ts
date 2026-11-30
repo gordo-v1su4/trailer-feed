@@ -64,6 +64,8 @@ interface Surface {
   look: SurfaceLook;
   active: boolean;
   onfail: (error: unknown) => void;
+  onfirstdraw?: () => void;
+  firstDrawn: boolean;
   context: GPUCanvasContext | null;
   uniform: GPUBuffer | null;
   frames: ReturnType<typeof observeFrames>;
@@ -197,6 +199,10 @@ function draw(surface: Surface) {
   pass.end();
   device.queue.submit([encoder.finish()]);
   surface.drawn = key;
+  if (!surface.firstDrawn) {
+    surface.firstDrawn = true;
+    surface.onfirstdraw?.();
+  }
 }
 
 function render() {
@@ -222,6 +228,7 @@ export async function attachVideoSurface(
   video: HTMLVideoElement,
   look: SurfaceLook,
   onfail: (error: unknown) => void,
+  onfirstdraw?: () => void,
 ): Promise<SurfaceHandle | null> {
   if (!(await init())) return null;
   const surface: Surface = {
@@ -230,6 +237,8 @@ export async function attachVideoSurface(
     look: { ...look },
     active: true,
     onfail,
+    onfirstdraw,
+    firstDrawn: false,
     context: null,
     uniform: null,
     frames: observeFrames(video),

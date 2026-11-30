@@ -54,13 +54,44 @@
   let canvas = $state<HTMLCanvasElement | null>(null);
   let failed = $state(false);
   let ready = $state(false);
+  /** The <video> has presented a real frame (not just loaded data). */
+  let framed = $state(false);
+  /** The GPU canvas has drawn its first frame. */
+  let drawn = $state(false);
   let handle: SurfaceHandle | null = null;
 
   const wantGpu = $derived(!!src && !failed && gpuEligible(src));
+  const gpuMode = $derived(wantGpu && gpu);
+  /** The picture is only shown once a frame is really on screen; until then the poster stays. */
+  const showMedia = $derived(playing && (gpuMode ? drawn : framed));
 
   $effect(() => {
     void src;
     ready = false;
+    framed = false;
+    drawn = false;
+  });
+
+  // Mark the first presented frame once playback starts.
+  $effect(() => {
+    const el = video;
+    if (!el) return;
+    let callback: number | undefined;
+    const mark = () => (framed = true);
+    const onPlaying = () => {
+      if (typeof el.requestVideoFrameCallback === 'function') callback = el.requestVideoFrameCallback(mark);
+      else if (el.currentTime > 0) mark();
+    };
+    const onTime = () => {
+      if (el.currentTime > 0.05) mark();
+    };
+    el.addEventListener('playing', onPlaying);
+    el.addEventListener('timeupdate', onTime);
+    return () => {
+      el.removeEventListener('playing', onPlaying);
+      el.removeEventListener('timeupdate', onTime);
+      if (callback !== undefined) el.cancelVideoFrameCallback(callback);
+    };
   });
 
   // Attach the GPU surface to the current video element.
@@ -69,11 +100,18 @@
     const target = canvas;
     if (!wantGpu || !el || !target) return;
     let cancelled = false;
-    void attachVideoSurface(target, el, { fit, dim, vignette, resolution }, (error) => {
-      console.warn('[webgpu] falling back to <video>:', error);
-      gpu = false;
-      failed = true;
-    }).then((h) => {
+    drawn = false;
+    void attachVideoSurface(
+      target,
+      el,
+      { fit, dim, vignette, resolution },
+      (error) => {
+        console.warn('[webgpu] falling back to <video>:', error);
+        gpu = false;
+        failed = true;
+      },
+      () => (drawn = true),
+    ).then((h) => {
       if (cancelled) return h?.detach();
       if (!h) {
         failed = true;
@@ -112,13 +150,13 @@
 </script>
 
 <div class="gpu-video" data-mode={wantGpu && gpu ? 'webgpu' : 'video'} style={`--fit: ${fit}`}>
-  {#if poster}<img class="poster" class:hidden={ready && playing} src={poster} alt="" decoding="async" loading={eager ? 'eager' : 'lazy'} fetchpriority={eager ? 'high' : 'auto'} />{/if}
+  {#if poster}<img class="poster" class:hidden={showMedia} src={poster} alt="" decoding="async" loading={eager ? 'eager' : 'lazy'} fetchpriority={eager ? 'high' : 'auto'} />{/if}
   {#if src}
     {#key wantGpu}
       <video
         bind:this={video}
-        class:under={wantGpu && gpu && playing}
-        class:ready={ready && (playing || !poster)}
+        class:under={gpuMode}
+        class:ready={gpuMode ? false : (playing && framed) || (!poster && ready)}
         {src}
         {muted}
         {loop}
@@ -131,7 +169,7 @@
         }}
       ></video>
     {/key}
-    {#if wantGpu}<canvas bind:this={canvas} class:ready={ready && gpu && playing} aria-hidden="true"></canvas>{/if}
+    {#if wantGpu}<canvas bind:this={canvas} class:ready={gpuMode && drawn && (playing || !poster)} aria-hidden="true"></canvas>{/if}
   {/if}
 </div>
 
@@ -140,7 +178,8 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
-    background: #000;
+    /* A soft placeholder while the poster loads, never a black hole. */
+    background: linear-gradient(135deg, #17191e, #0d0e12 60%, #121419);
   }
   .poster,
   video,
@@ -151,11 +190,15 @@
     height: 100%;
     object-fit: var(--fit);
   }
+  .poster {
+    transition: opacity 0.3s;
+  }
   .poster.hidden {
     opacity: 0;
   }
   video {
     opacity: 0;
+    transition: opacity 0.3s;
   }
   video.ready {
     opacity: 1;
@@ -166,6 +209,7 @@
   }
   canvas {
     opacity: 0;
+    transition: opacity 0.3s;
   }
   canvas.ready {
     opacity: 1;
