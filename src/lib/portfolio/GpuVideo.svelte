@@ -165,8 +165,10 @@
         {preload}
         crossorigin={wantGpu ? 'anonymous' : undefined}
         onloadeddata={() => (ready = true)}
-        onerror={() => {
-          if (wantGpu) failed = true;
+        onerror={(e) => {
+          // An aborted load (the source just changed) is not a failure.
+          const code = (e.currentTarget as HTMLVideoElement).error?.code;
+          if (wantGpu && code !== MediaError.MEDIA_ERR_ABORTED) failed = true;
         }}
       ></video>
     {/key}

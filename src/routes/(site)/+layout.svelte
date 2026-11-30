@@ -76,6 +76,8 @@
         <a href={categoryHref(k.kind)} data-kind={k.kind} aria-current={current === k.kind ? 'page' : undefined}><span class="long">{k.plural}</span><span class="short" aria-hidden="true">{k.plural.split(' ')[0]}</span></a>
       {/each}
     </nav>
+    <!-- New work is uploaded in Review Room and published here through its Trailer Feed destination. -->
+    <a class="upload" href="https://review.v1su4.dev" target="_blank" rel="noopener">Upload <span aria-hidden="true">↗</span><span class="sr-only"> in Review Room (opens a new tab)</span></a>
   </header>
 
   <div id="content">
@@ -173,6 +175,27 @@
     gap: 4px;
     overflow-x: auto;
     scrollbar-width: none;
+  }
+  /* Upload sits apart on the right: the way in for new work (owner sign-in on the form). */
+  .upload {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 6px;
+    font: 500 11px / 1 var(--f-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color 0.25s, background-color 0.25s;
+  }
+  .upload:hover,
+  .upload:focus-visible {
+    color: #e1e4e9;
+    background: rgba(201, 204, 210, 0.08);
   }
   nav a {
     position: relative;
