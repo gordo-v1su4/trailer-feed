@@ -5,8 +5,10 @@
   import { timecode, type Channel } from './site';
 
   /**
-   * The open player for one channel: the picture, standard icon controls, a
-   * frosted takes drawer, swipe or arrow keys to change take.
+   * The open player for one channel. While the chrome is awake (pointer
+   * moving, a tap, or paused) every take drops in as a preview strip along the
+   * top and the controls rise along the bottom; a segmented meter shows which
+   * take is playing. Swipe or arrow keys also change take.
    */
   let {
     channel,
@@ -25,7 +27,19 @@
   let chips = $state<HTMLElement | null>(null);
   let playing = $state(true);
   let muted = $state(false);
-  let drawer = $state(false);
+  let awake = $state(true);
+  let holding = $state(false);
+  let sleepTimer: ReturnType<typeof setTimeout> | undefined;
+  function wake() {
+    awake = true;
+    clearTimeout(sleepTimer);
+    sleepTimer = setTimeout(() => (awake = false), 2600);
+  }
+  $effect(() => {
+    wake();
+    return () => clearTimeout(sleepTimer);
+  });
+  const chrome = $derived(awake || holding || !playing);
   let current = $state(0);
   let duration = $state(0);
 
@@ -91,17 +105,26 @@
 
   function onKey(event: KeyboardEvent) {
     if ((event.target as HTMLElement).closest('input, textarea, select')) return;
-    if (event.key === 'Escape') {
-      if (drawer) drawer = false;
-      else onclose?.();
-    } else if (event.key === 'ArrowRight') step(1);
+    if (event.key === 'Escape') onclose?.();
+    else if (event.key === 'ArrowRight') step(1);
     else if (event.key === 'ArrowLeft') step(-1);
   }
 </script>
 
 <svelte:window onkeydown={onKey} />
 
-<div class="player" class:overlay class:paused={!playing} bind:this={root} data-kind={channel.kind}>
+<div
+  class="player"
+  class:overlay
+  class:awake={chrome}
+  bind:this={root}
+  data-kind={channel.kind}
+  role="group"
+  aria-label={channel.project.title}
+  onpointermove={wake}
+  onpointerdown={wake}
+  onfocusin={wake}
+>
   <div
     class="frame"
     bind:this={frame}
@@ -116,48 +139,53 @@
     <div class="roll" data-roll aria-hidden="true"></div>
   </div>
 
-  <div class="controls">
-    <label class="scrub">
-      <span class="sr-only">Seek</span>
-      <input type="range" min="0" max={duration || 0} step="0.1" value={current} oninput={seek} disabled={!duration} style={`--pct: ${duration ? (current / duration) * 100 : 0}%`} />
-    </label>
-    <div class="bar">
-      <div class="group">
-        {#if takes.length > 1}<button type="button" class="ib" onclick={() => step(-1)} aria-label="Previous take"><PlayerIcon name="prev" /></button>{/if}
-        <button type="button" class="ib main" onclick={() => (playing = !playing)} aria-label={playing ? 'Pause' : 'Play'}><PlayerIcon name={playing ? 'pause' : 'play'} size={20} /></button>
-        {#if takes.length > 1}<button type="button" class="ib" onclick={() => step(1)} aria-label="Next take"><PlayerIcon name="next" /></button>{/if}
-        <span class="time mono">{timecode(current)} / {timecode(duration)}</span>
-      </div>
-      <div class="title-line">
-        <span class="t">{channel.project.title}</span>
-      </div>
-      <div class="group">
-        {#if takes.length > 1}
-          <button type="button" class="takes-toggle" aria-expanded={drawer} onclick={() => (drawer = !drawer)}>
-            <span class="code">{take?.code}<span class="of">/{takes.length}</span></span><PlayerIcon name="chevron" size={12} />
-          </button>
-        {/if}
-        <button type="button" class="ib" aria-pressed={!muted} onclick={() => (muted = !muted)} aria-label={muted ? 'Turn sound on' : 'Mute'}><PlayerIcon name={muted ? 'muted' : 'sound'} /></button>
-        <button type="button" class="ib" onclick={fullscreen} aria-label="Full screen"><PlayerIcon name="fullscreen" /></button>
-        {#if onclose}<button type="button" class="ib" onclick={onclose} aria-label="Close player"><PlayerIcon name="close" /></button>{/if}
-      </div>
-    </div>
-  </div>
-
   {#if takes.length > 1}
-    <div class="drawer" class:open={drawer} role="region" aria-label="Takes" inert={!drawer}>
+    <!-- Every take, dropped in from the top while the chrome is awake. -->
+    <div class="takes" role="region" aria-label="Takes" onpointerenter={() => (holding = true)} onpointerleave={() => (holding = false)}>
       <ol class="chips" bind:this={chips}>
-        {#each takes as t (t.id)}
+        {#each takes as t, n (t.id)}
           <li>
-            <button type="button" class="chip" aria-pressed={t.id === take?.id} aria-label={`Play take ${t.code}${t.id === channel.take?.id ? ', hero take' : ''}`} onclick={() => pick(t.id)}>
-              {#if t.artifact.thumbnail_url}<img src={t.artifact.thumbnail_url} alt="" loading="lazy" decoding="async" />{/if}
-              <span class="chip-code mono">{t.code}</span>
+            <button type="button" class="chip" aria-pressed={t.id === take?.id} aria-label={`Take ${n + 1} of ${takes.length}`} tabindex={chrome ? 0 : -1} onclick={() => pick(t.id)}>
+              {#if t.artifact.thumbnail_url}
+                <img src={t.artifact.thumbnail_url} alt="" loading="lazy" decoding="async" />
+              {:else if t.artifact.media_url}
+                <video src={`${t.artifact.media_url}#t=0.8`} preload="metadata" muted playsinline tabindex="-1"></video>
+              {/if}
+              <span class="chip-no mono">{n + 1}</span>
             </button>
           </li>
         {/each}
       </ol>
     </div>
   {/if}
+
+  <div class="controls" role="group" aria-label="Player controls" onpointerenter={() => (holding = true)} onpointerleave={() => (holding = false)}>
+    <label class="scrub">
+      <span class="sr-only">Seek</span>
+      <input type="range" min="0" max={duration || 0} step="0.1" value={current} oninput={seek} disabled={!duration} style={`--pct: ${duration ? (current / duration) * 100 : 0}%`} />
+    </label>
+    <div class="bar">
+      <div class="group">
+        <button type="button" class="ib main" onclick={() => (playing = !playing)} aria-label={playing ? 'Pause' : 'Play'}><PlayerIcon name={playing ? 'pause' : 'play'} size={20} /></button>
+        {#if takes.length > 1}
+          <button type="button" class="ib" onclick={() => step(-1)} aria-label="Previous take"><PlayerIcon name="prev" /></button>
+          <!-- Take meter: one bar per take, the playing one lit. -->
+          <div class="meter" role="group" aria-label={`Take ${index + 1} of ${takes.length}`}>
+            {#each takes as t, n (t.id)}
+              <button type="button" class="seg" class:on={t.id === take?.id} aria-label={`Take ${n + 1}`} aria-pressed={t.id === take?.id} onclick={() => pick(t.id)}><span></span></button>
+            {/each}
+          </div>
+          <button type="button" class="ib" onclick={() => step(1)} aria-label="Next take"><PlayerIcon name="next" /></button>
+        {/if}
+        <span class="time mono">{timecode(current)} / {timecode(duration)}</span>
+      </div>
+      <div class="group">
+        <button type="button" class="ib" aria-pressed={!muted} onclick={() => (muted = !muted)} aria-label={muted ? 'Turn sound on' : 'Mute'}><PlayerIcon name={muted ? 'muted' : 'sound'} /></button>
+        <button type="button" class="ib" onclick={fullscreen} aria-label="Full screen"><PlayerIcon name="fullscreen" /></button>
+        {#if onclose}<button type="button" class="ib" onclick={onclose} aria-label="Close player"><PlayerIcon name="close" /></button>{/if}
+      </div>
+    </div>
+  </div>
 </div>
 
 <style>
@@ -250,31 +278,17 @@
     background: #d6dae1;
   }
   .bar {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    display: flex;
     align-items: center;
-    gap: 12px;
+    justify-content: space-between;
+    gap: 8px;
     min-height: 40px;
   }
   .group {
     display: flex;
     align-items: center;
     gap: 2px;
-  }
-  .title-line {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
     min-width: 0;
-    font-size: var(--t-s);
-  }
-  .title-line .t {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 600;
-    color: #d6dae1;
   }
   .ib {
     display: inline-grid;
@@ -298,72 +312,61 @@
     color: #e1e4e9;
   }
   .time {
-    margin-left: 8px;
+    margin-left: 10px;
     color: var(--muted);
     white-space: nowrap;
   }
-  .takes-toggle {
-    display: inline-flex;
+
+  /* Take meter: thin bars, the playing take lit. */
+  .meter {
+    display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 3px;
+    padding: 0 2px;
+  }
+  .seg {
+    display: grid;
+    place-items: center;
+    width: 14px;
     height: 28px;
-    margin-right: 4px;
-    padding: 0 6px 0 9px;
-    white-space: nowrap;
-    flex: none;
-    border: 1px solid rgba(201, 204, 210, 0.14);
-    border-radius: 4px;
-    background: rgba(201, 204, 210, 0.04);
-    color: #d6dae1;
-    font: 500 11px / 1 var(--f-mono);
-    font-variant-numeric: tabular-nums;
+    padding: 0;
+    border: 0;
+    background: none;
     cursor: pointer;
-    transition: border-color 0.3s, background-color 0.3s;
   }
-  .takes-toggle .of {
-    color: var(--muted);
+  .seg span {
+    width: 12px;
+    height: 3px;
+    border-radius: 1px;
+    background: rgba(201, 204, 210, 0.25);
+    transition: background-color 0.3s, height 0.3s;
   }
-  .takes-toggle :global(svg) {
-    transition: rotate 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  .seg:hover span {
+    background: rgba(201, 204, 210, 0.55);
   }
-  .takes-toggle[aria-expanded='true'] :global(svg) {
-    rotate: 180deg;
+  .seg.on span {
+    height: 4px;
+    background: #e2e5ea;
   }
-  .takes-toggle:hover,
-  .takes-toggle[aria-expanded='true'] {
-    border-color: rgba(201, 204, 210, 0.3);
-    background: rgba(201, 204, 210, 0.08);
-  }
-  /* Takes drawer: frosted, mostly transparent, rises over the picture. */
-  .drawer {
+
+  /* Takes: a strip of previews that drops in from the top. */
+  .takes {
     position: absolute;
-    left: 10px;
-    right: 10px;
-    bottom: calc(100% - var(--frame-bottom, 0px));
-    bottom: 72px;
+    left: 0;
+    right: 0;
+    top: 0;
     z-index: 3;
-    padding: 10px;
-    border-radius: 8px;
-    background: rgba(14, 15, 18, 0.5);
-    backdrop-filter: blur(18px) saturate(1.3);
-    -webkit-backdrop-filter: blur(18px) saturate(1.3);
-    box-shadow: 0 24px 48px -16px rgba(0, 0, 0, 0.85);
-    clip-path: inset(100% 0 0 0 round 8px);
+    padding: 10px 10px 22px;
+    background: linear-gradient(180deg, rgba(6, 7, 10, 0.85), rgba(6, 7, 10, 0.45) 70%, transparent);
+    transform: translateY(-100%);
     opacity: 0;
-    visibility: hidden;
-    transition: clip-path 0.55s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s, visibility 0s 0.55s;
-  }
-  .drawer.open {
-    clip-path: inset(0 0 0 0 round 8px);
-    opacity: 1;
-    visibility: visible;
-    transition: clip-path 0.55s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s;
+    transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s;
   }
   .chips {
     display: flex;
     gap: 8px;
     margin: 0;
-    padding: 2px;
+    padding: 0;
     list-style: none;
     overflow-x: auto;
     scrollbar-width: none;
@@ -378,59 +381,55 @@
     aspect-ratio: 16 / 9;
     padding: 0;
     border: 0;
-    border-radius: 4px;
+    border-radius: 5px;
     overflow: hidden;
     background: #000;
     cursor: pointer;
-    transition: translate 0.4s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.4s;
   }
-  .chip img {
+  .chip img,
+  .chip video {
     width: 100%;
     height: 100%;
     object-fit: cover;
     opacity: 0.5;
     transition: opacity 0.3s;
+    pointer-events: none;
   }
-  .chip:hover img {
+  .chip:hover img,
+  .chip:hover video {
     opacity: 0.85;
   }
-  .chip[aria-pressed='true'] {
-    translate: 0 -1px;
-    box-shadow: 0 8px 18px -6px rgba(0, 0, 0, 0.9);
-  }
-  .chip[aria-pressed='true'] img {
+  .chip[aria-pressed='true'] img,
+  .chip[aria-pressed='true'] video {
     opacity: 1;
   }
+  /* The playing take: a thin line along its foot, fading in from the left. */
   .chip::after {
     content: '';
     position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    padding: 1px;
-    background: linear-gradient(135deg, rgba(235, 238, 243, 0.9), rgba(235, 238, 243, 0.2) 35%, transparent 65%, rgba(235, 238, 243, 0.15));
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, #e2e5ea);
     opacity: 0;
     transition: opacity 0.3s;
-    pointer-events: none;
   }
   .chip[aria-pressed='true']::after {
     opacity: 1;
   }
-  .chip-code {
+  .chip-no {
     position: absolute;
     left: 5px;
-    bottom: 4px;
+    top: 4px;
     padding: 1px 4px;
     border-radius: 3px;
-    background: rgba(0, 0, 0, 0.65);
+    background: rgba(0, 0, 0, 0.6);
     color: #d6dae1;
+    font-size: 9px;
   }
 
-  /* Overlay: the picture fills the tile; controls float over its foot and
-     fade out while the pointer is away. */
+  /* Overlay: the picture fills the tile; chrome floats over it and sleeps. */
   .player.overlay {
     grid-template-rows: minmax(0, 1fr);
   }
@@ -442,42 +441,39 @@
     z-index: 2;
     padding-top: 28px;
     background: linear-gradient(0deg, rgba(6, 7, 10, 0.9), rgba(6, 7, 10, 0.55) 55%, transparent);
-    transition: opacity 0.35s;
+    opacity: 0;
+    transform: translateY(12px);
+    transition: opacity 0.35s, transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
   }
-  @media (hover: hover) and (pointer: fine) {
-    .player.overlay:not(:hover):not(:focus-within):not(.paused) .controls {
-      opacity: 0;
-    }
+  .player.awake .takes {
+    transform: none;
+    opacity: 1;
   }
-  .player.overlay .drawer {
-    bottom: 76px;
+  .player.overlay.awake .controls {
+    opacity: 1;
+    transform: none;
+  }
+  .player:not(.overlay) .takes {
+    transform: none;
+    opacity: 1;
   }
 
   @media (max-width: 860px) {
     .controls {
       padding: 0 6px 2px;
     }
-    .bar {
-      gap: 4px;
-    }
     .ib {
       width: 32px;
       height: 34px;
     }
-    .title-line {
-      display: none;
-    }
-    .bar {
-      grid-template-columns: auto minmax(0, 1fr) auto;
-    }
     .time {
       display: none;
     }
-    .title-line {
-      justify-content: start;
-    }
     .chip {
-      width: 88px;
+      width: 76px;
+    }
+    .takes {
+      padding: 8px 8px 18px;
     }
   }
 </style>
