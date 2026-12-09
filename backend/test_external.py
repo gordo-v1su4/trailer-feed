@@ -35,6 +35,141 @@ class ExternalVersionTests(unittest.TestCase):
     def connect(self, payload):
         return app.connect_review_project(Mock(body=json.dumps(payload), headers={'authorization': 'Bearer test-ingest-only'}, path_params={}))
 
+    def public_artifacts(self):
+        return json.loads(app.get_document(Mock(headers={}, path_params={'run_id': self.run_id, 'file': 'artifacts.json'})).description)
+
+    def refresh(self, **overrides):
+        payload = {**self.payload, 'intent': 'refresh-source', 'operation_id': 'source-refresh-' + self.run_id, **overrides}
+        return app.refresh_review_metadata(Mock(body=json.dumps(payload), headers={'authorization': 'Bearer test-ingest-only'}))
+
+    def test_registration_persists_exact_version_rating_and_revision_without_copying_media(self):
+        self.assertEqual(self.reserve([self.payload], self.payload['batch_id']).status_code, 201)
+        with patch.object(app.httpx, 'Client') as storage:
+            response = self.ingest({**self.payload, 'rating': 5, 'source_revision': 7})
+            self.assertEqual(response.status_code, 201)
+            storage.assert_not_called()
+        app.initialize()
+        artifact = self.public_artifacts()[0]
+        self.assertEqual((artifact['rating'], artifact['source_revision']), (5, 7))
+        self.assertEqual(artifact['media_url'], self.payload['media_url'])
+        self.assertNotIn('object_key', artifact)
+        retry = self.ingest({**self.payload, 'rating': 1, 'source_revision': 2})
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(self.public_artifacts(), [artifact])
+
+    def test_invalid_rating_or_revision_cannot_consume_registration(self):
+        self.assertEqual(self.reserve([self.payload], self.payload['batch_id']).status_code, 201)
+        for field, values in [('rating', [-1, 6, True, 1.5, '5', None]), ('source_revision', [-1, True, 1.5, '2', None])]:
+            for value in values:
+                with self.subTest(field=field, value=value):
+                    self.assertEqual(self.ingest({**self.payload, field: value}).status_code, 400)
+        self.assertEqual(self.public_artifacts(), [])
+        self.assertEqual(self.ingest().status_code, 201)
+        self.assertEqual(self.public_artifacts()[0]['rating'], 0)
+
+    def test_canonical_refresh_replaces_source_fields_and_clears_without_replacing_media_or_target_cover(self):
+        self.assertEqual(self.reserve([self.payload], self.payload['batch_id']).status_code, 201)
+        grid = {'source_version_id': 'old-grid', 'media_url': 'https://review.v1su4.dev/api/destination-media/selected-grant/old-grid/original'}
+        self.assertEqual(self.ingest({**self.payload, 'grid': grid, 'references': [grid], 'rating': 5, 'source_revision': 3,
+            'poster_url': 'https://review.v1su4.dev/api/destination-media/selected-grant/version-1/poster',
+            'metadata': {**self.payload['metadata'], 'notes': 'Old notes', 'sourceLabel': 'Old label', 'releaseDate': '2026-12-01', 'releasePlatforms': ['Cinema'], 'customFields': [{'id': 'seed', 'label': 'Seed', 'kind': 'number', 'value': 42}]}}).status_code, 201)
+        # An existing destination-only field and title-card cover remain destination-owned.
+        with app.connect() as db:
+            values = app.document(db, self.run_id, 'artifacts')
+            next(item for item in values if item['artifact_type'] == 'video_result')['creative_metadata']['privateTargetNote'] = 'Keep'
+            db.execute("UPDATE documents SET value=? WHERE run_id=? AND kind='artifacts'", (json.dumps(values), self.run_id))
+            run = app.document(db, self.run_id, 'run')
+            run['project_thumbnail_url'] = 'https://example.test/custom-title-card.jpg'
+            db.execute("UPDATE documents SET value=? WHERE run_id=? AND kind='run'", (json.dumps(run), self.run_id))
+        with patch.object(app.httpx, 'Client') as storage:
+            updated = self.refresh(rating=0, source_revision=4, poster_url=None, grid=None, references=[], metadata={'sourceLabel': 'New label', 'prompt': 'New prompt'})
+            self.assertEqual(updated.status_code, 200)
+            storage.assert_not_called()
+        artifact, = self.public_artifacts()
+        self.assertEqual((artifact['rating'], artifact['source_revision'], artifact['title']), (0, 4, 'New label'))
+        self.assertEqual((artifact['video_model'], artifact['version_prompt'], artifact['notes']), ('', 'New prompt', ''))
+        self.assertEqual(artifact['creative_metadata']['releaseDate'], '')
+        self.assertEqual(artifact['creative_metadata']['releasePlatforms'], [])
+        self.assertEqual(artifact['creative_metadata']['customFields'], [])
+        self.assertEqual(artifact['creative_metadata']['privateTargetNote'], 'Keep')
+        self.assertFalse(artifact.get('thumbnail_url'))
+        self.assertFalse(artifact.get('shot_grid_url'))
+        self.assertEqual(artifact['reference_image_ids'], [])
+        self.assertEqual(artifact['media_url'], self.payload['media_url'])
+        run = json.loads(app.get_document(Mock(headers={}, path_params={'run_id': self.run_id, 'file': 'run.json'})).description)
+        self.assertEqual(run['project_thumbnail_url'], 'https://example.test/custom-title-card.jpg')
+        app.initialize()
+        self.assertEqual(self.public_artifacts(), [artifact])
+
+    def test_canonical_refresh_uses_source_revision_not_arrival_order_and_retries_are_durable(self):
+        self.assertEqual(self.reserve([self.payload], self.payload['batch_id']).status_code, 201)
+        self.assertEqual(self.ingest({**self.payload, 'rating': 1, 'source_revision': 7}).status_code, 201)
+        latest = {'rating': 5, 'source_revision': 9, 'metadata': {'prompt': 'Newest source edit'}}
+        first = self.refresh(**latest)
+        self.assertEqual(first.status_code, 200)
+        current = self.public_artifacts()
+        for revision in (8, 9):
+            stale = self.refresh(operation_id=f'stale-{revision}-' + self.run_id, rating=2, source_revision=revision)
+            self.assertEqual(stale.status_code, 200)
+            self.assertFalse(json.loads(stale.description)['changed'])
+            self.assertEqual(self.public_artifacts(), current)
+        app.initialize()
+        self.assertEqual(json.loads(self.refresh(**latest).description), json.loads(first.description))
+        self.assertEqual(self.refresh(**{**latest, 'rating': 3}).status_code, 409)
+        self.assertEqual(self.public_artifacts(), current)
+
+    def test_empty_source_label_keeps_a_display_title_without_changing_the_project(self):
+        self.assertEqual(self.reserve([self.payload], self.payload['batch_id']).status_code, 201)
+        first = self.ingest({**self.payload, 'metadata': {'sourceLabel': 'Previous source label'}})
+        self.assertEqual(first.status_code, 201)
+        project_request = Mock(headers={}, path_params={'run_id': self.run_id, 'file': 'run.json'})
+        project_before = json.loads(app.get_document(project_request).description)
+        self.assertEqual(self.refresh(rating=4, source_revision=1, metadata={'sourceLabel': ''}).status_code, 200)
+        artifact, = self.public_artifacts()
+        self.assertEqual(artifact['title'], 'Review version 1')
+        self.assertEqual(artifact['creative_metadata']['sourceLabel'], '')
+        self.assertEqual(artifact['rating'], 4)
+        self.assertEqual(json.loads(app.get_document(project_request).description), project_before)
+
+    def test_canonical_images_replace_without_copy_and_tombstoned_images_cannot_return(self):
+        self.assertEqual(self.reserve([self.payload], self.payload['batch_id']).status_code, 201)
+        self.assertEqual(self.ingest().status_code, 201)
+        def image(name):
+            return {'source_version_id': name, 'media_url': f'https://review.v1su4.dev/api/destination-media/image-grant/{name}/original'}
+        old, new, deleted = image('old-grid'), image('new-grid'), image('deleted-image')
+        self.assertEqual(self.refresh(source_revision=0, grid=old).status_code, 200)
+        request = Mock(body=json.dumps({'source_asset_id': 'deleted-image-asset', 'source_version_id': deleted['source_version_id'], 'consent_generation': 1}), headers={'authorization': 'Bearer test-ingest-only'})
+        self.assertEqual(app.delete_review_source_version(request).status_code, 200)
+        with patch.object(app.httpx, 'Client') as storage:
+            self.assertEqual(self.refresh(operation_id='replace-images-' + self.run_id, source_revision=1, grid=new, references=[deleted, new]).status_code, 200)
+            storage.assert_not_called()
+        artifacts = self.public_artifacts()
+        video = next(item for item in artifacts if item['artifact_type'] == 'video_result')
+        self.assertEqual(video['shot_grid_url'], new['media_url'])
+        self.assertEqual(len(video['reference_image_ids']), 1)
+        self.assertEqual({item.get('source_version_id') for item in artifacts}, {'version-1', 'new-grid'})
+        self.assertTrue(all('object_key' not in item for item in artifacts))
+
+    def test_refresh_is_scoped_to_live_consent_and_restore_keeps_identity_number_with_a_fresh_revision(self):
+        self.assertEqual(self.reserve([self.payload], self.payload['batch_id']).status_code, 201)
+        original = json.loads(self.ingest({'rating': 5, 'source_revision': 20, **self.payload}).description)['artifact']
+        before = self.public_artifacts()
+        for field, value in [('rating', True), ('source_revision', -1), ('poster_url', 'https://evil.test/poster')]:
+            self.assertEqual(self.refresh(**{field: value}).status_code, 400)
+        self.assertEqual(self.public_artifacts(), before)
+        request = Mock(body=json.dumps({**self.payload, 'consent_generation': 1}), headers={'authorization': 'Bearer test-ingest-only'})
+        self.assertEqual(app.unsync_review_version(request).status_code, 200)
+        self.assertEqual(self.refresh(source_revision=21, rating=1).status_code, 409)
+        self.assertEqual(self.public_artifacts(), [])
+        again = {**self.payload, 'intent': 'sync-again', 'batch_id': 'restore-' + self.run_id, 'expected_generation': 1, 'consent_generation': 2}
+        self.assertEqual(app.reactivate_external_version(Mock(body=json.dumps(again), headers={'authorization': 'Bearer test-ingest-only'})).status_code, 201)
+        restored = json.loads(self.ingest({**again, 'rating': 2, 'source_revision': 0}).description)['artifact']
+        self.assertEqual((restored['artifact_id'], restored['version_number']), (original['artifact_id'], original['version_number']))
+        self.assertEqual(self.refresh(source_revision=999).status_code, 409)
+        self.assertEqual(self.refresh(consent_generation=2, source_revision=1, rating=4).status_code, 200)
+        self.assertEqual(len(self.public_artifacts()), 1)
+        self.assertEqual(self.public_artifacts()[0]['rating'], 4)
+
     def test_folder_connection_persists_ids_across_renames_and_requires_explicit_name_collision_choice(self):
         identity = {'source_project_id': 'review-project-' + self.run_id, 'source_folder_id': 'folder-1'}
         title = 'Connected project ' + self.run_id

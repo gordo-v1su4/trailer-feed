@@ -40,3 +40,7 @@ content/comparisons/**/media/
 
 # Jury review evidence (screenshots, audits)
 /.jury/
+
+# Local portfolio browser verification artifacts
+/.playwright-cli/
+/output/playwright/

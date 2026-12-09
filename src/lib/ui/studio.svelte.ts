@@ -56,7 +56,14 @@ export function portfolioStatusVisible(status: string | undefined) {
 /** Hero take for Home, posters, and default project open. */
 export function featuredTake(project: Project | undefined): Take | undefined {
   if (!project?.takes.length) return undefined;
-  const { takes, summary, detail } = project;
+  const { summary, detail } = project;
+  let takes = project.takes;
+  // Only canonical published Review Room versions participate in rating priority.
+  // Local/temporary clips retain the existing presentation chooser.
+  const ratingOf = (take: Take) => take.artifact.ownership === 'external' && take.artifact.source_app === 'review-room'
+    ? take.artifact.rating ?? 0 : 0;
+  const highest = Math.max(...takes.map(ratingOf));
+  if (highest > 0) takes = takes.filter((take) => ratingOf(take) === highest);
   const featuredId = detail.featured_artifact_id ?? summary.featured_artifact_id;
   if (featuredId) {
     const match = takes.find((take) => take.id === featuredId);

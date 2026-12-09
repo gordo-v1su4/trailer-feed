@@ -1,0 +1,46 @@
+{
+  "verified_at_utc": "2026-12-09T06:13:09Z",
+  "scope": "Local adapter integration and copied owner UI. Not live HTTP, CORS, production grants or object-storage acceptance.",
+  "target_functional_commit": "6ba120b2ff24c611a573f448cdd010f997dd704b",
+  "source_readback_commit": "1eabba8ee58fb0901fd472d519228f0cf7b1cbe9",
+  "source_portfolioUpdates_sha256": "72a5f831c4208ff663c3b70d1e9b3436825d4c2c68075479a84d02be6dc7f892",
+  "adapter": {
+    "passed": 1,
+    "failed": 0,
+    "assertions": 16,
+    "real_sender_actions": true,
+    "real_receiver_responses": true,
+    "actual_serialized_payloads_unmodified": true,
+    "fake_target_acknowledgements": false,
+    "requests_by_path": { "connections": 1, "batches": 3, "versions": 8, "metadata-refreshes": 4, "reactivations": 2, "unsyncs": 8, "catalog": 8 },
+    "unpublished_seventh_take_remained_private": true,
+    "original_source_keys_unchanged": true,
+    "target_storage_client_calls": 0,
+    "same_target_artifact_ids_and_numbers_restored": true
+  },
+  "copied_owner_ui": {
+    "origin": "http://127.0.0.1:5291/?catalog",
+    "owner_take_stage_rendered": true,
+    "default_video_and_generated_poster": 5,
+    "withdrawn_numbers_and_labels": [1, 2, 5, 6],
+    "updated_default_after_actual_rating_delivery": 6,
+    "manual_take_preserved": 2,
+    "actual_one_second_video_looped": true,
+    "restored_numbers": [1, 2, 3, 4, 5, 6],
+    "empty_show_hidden_after_actual_withdrawals": true,
+    "page_errors": [],
+    "media_bytes": "local synthetic H.264 clip; controlled source URLs intercepted in this browser only"
+  },
+  "artifacts_sha256": {
+    "local_transcript_json": "cb22217f81409a0deebdd257ff468f227a08bcc96fa3ce580c4c75e492f50ce7",
+    "local_owner_ui_receipt_json": "c8eed59e32027c883f280a3896ea8349c0b7f0fbae411da7661a90a726fb9604",
+    "owner_ui_canonical_png": "2d059535b542a76b3944db47dffa809322d52d95fb38a9e6798c040eab1d31e6"
+  },
+  "protected_owner_hashes_before_and_after": {
+    "src/lib/portfolio/Player.svelte": { "before": "96da29b27f04a6daa17d418af01df6417a2e1e352cd67398258b45c053ec65f0", "after": "96da29b27f04a6daa17d418af01df6417a2e1e352cd67398258b45c053ec65f0" },
+    "src/lib/portfolio/GpuVideo.svelte": { "before": "565c90be2a7f87db0eea26387e6d2d09d501d38577e3037216d326ce396275aa", "after": "565c90be2a7f87db0eea26387e6d2d09d501d38577e3037216d326ce396275aa" },
+    "src/lib/portfolio/TakeStage.svelte": { "before": "e42a6c6ae26a4c476f5f74ec319ef76256853f98d60621bb3e6e178ec6ff71d9", "after": "e42a6c6ae26a4c476f5f74ec319ef76256853f98d60621bb3e6e178ec6ff71d9" },
+    "src/routes/(site)/+page.svelte": { "before": "6cd42230f9059824ac5b846de815f4211578fe59ac9a78b105b0ea98731a4ad7", "after": "6cd42230f9059824ac5b846de815f4211578fe59ac9a78b105b0ea98731a4ad7" }
+  },
+  "cleanup": { "owned_browser_closed": true, "owned_5291_server_stopped": true, "original_checkout_mutated": false, "deployed": false, "pushed_by_qa_writer": false }
+}

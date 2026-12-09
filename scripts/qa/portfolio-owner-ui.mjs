@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+const root = resolve(import.meta.dirname, '../..');
+const qa = resolve(root, '.local/source-target-qa');
+const source = process.env.REVIEW_ROOM_SOURCE?.replaceAll('\\', '/');
+if (!source) throw new Error('Set REVIEW_ROOM_SOURCE to the authorized local sender checkout with its existing Playwright dependency.');
+const { chromium } = await import(`${source}/node_modules/playwright/index.mjs`);
+let catalog = JSON.parse(await readFile(resolve(qa, 'withdrawn-catalog.json'), 'utf8'));
+const changed = JSON.parse(await readFile(resolve(qa, 'changed-catalog.json'), 'utf8'));
+const restored = JSON.parse(await readFile(resolve(qa, 'restored-catalog.json'), 'utf8'));
+const empty = JSON.parse(await readFile(resolve(qa, 'empty-catalog.json'), 'utf8'));
+const browser = await chromium.launch({ headless: true });
+const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+const errors = [];
+page.on('pageerror', error => errors.push(error.message));
+await page.route('https://media.v1su4.dev/trailer-feed/data/**', async route => {
+  const url = new URL(route.request().url());
+  const body = url.pathname.endsWith('comparisons.index.json') ? catalog.index : (() => {
+    const parts = url.pathname.split('/');
+    return catalog.documents[parts.at(-2)]?.[parts.at(-1).replace('.json', '')] ?? [];
+  })();
+  await route.fulfill({ json: body, headers: { 'access-control-allow-origin': '*' } });
+});
+await page.route('https://review.v1su4.dev/api/destination-media/**', async route => {
+  if (route.request().url().endsWith('/poster')) await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#213c49"/></svg>', headers: { 'access-control-allow-origin': '*' } });
+  else await route.fulfill({ path: resolve(root, '.local/portfolio-test.mp4'), contentType: 'video/mp4', headers: { 'access-control-allow-origin': '*' } });
+});
+try {
+  await page.goto('http://127.0.0.1:5291/?catalog');
+  await page.getByRole('button', { name: 'Actual sender canonical QA', exact: true }).waitFor({ state: 'visible' });
+  const actual = catalog.documents[catalog.index.runs[0].run_id].artifacts;
+  const highest = actual.find(item => item.version_number === 5);
+  await page.locator('.tile-btn').hover();
+  assert.equal(await page.locator('.tile-btn video').getAttribute('src'), highest.media_url);
+  assert.equal(await page.locator('.tile-btn img.poster').getAttribute('src'), highest.thumbnail_url);
+  await page.locator('.tile-btn').click();
+  await page.locator('.player-wrap').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.querySelector('.take-stage')?.getAttribute('aria-busy') === 'false');
+  await page.locator('.player').hover();
+  assert.deepEqual(await page.locator('.chip-no').allTextContents(), ['1', '2', '5', '6']);
+  assert.deepEqual(await page.locator('.chip').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Take 1', 'Take 2', 'Take 5', 'Take 6']);
+  await page.screenshot({ path: resolve(root, 'output/playwright/owner-ui-canonical.png') });
+  await page.locator('.chip[aria-label="Take 2"]').click();
+  const picked = actual.find(item => item.version_number === 2);
+  await page.waitForFunction(url => document.querySelector('.player .frame video')?.currentSrc === url && document.querySelector('.take-stage')?.getAttribute('aria-busy') === 'false', picked.media_url);
+  await page.waitForFunction(() => document.querySelectorAll('.player .frame video').length === 1);
+  const video = page.locator('.player .frame video');
+  await video.evaluate(async el => { el.muted = true; await el.play(); });
+  await page.waitForFunction(() => document.querySelector('.player .frame video')?.currentTime > 0.2);
+  assert.equal(await video.evaluate(el => el.loop), true);
+  await video.evaluate(el => { el.currentTime = el.duration - 0.08; });
+  await page.waitForFunction(() => document.querySelector('.player .frame video')?.currentTime < 0.5);
+  assert.equal(await video.getAttribute('src'), picked.media_url);
+  catalog = changed;
+  const refreshedDefault = await page.evaluate(async () => { const { studio } = await import('/src/lib/ui/studio.svelte.ts'); const { channelsOf } = await import('/src/lib/portfolio/site.ts'); await studio.refresh(true); return channelsOf(studio.projects)[0].take.number; });
+  assert.equal(refreshedDefault, 6);
+  assert.equal(await video.getAttribute('src'), picked.media_url);
+  catalog = restored;
+  await page.evaluate(async () => { const { studio } = await import('/src/lib/ui/studio.svelte.ts'); await studio.refresh(true); });
+  await page.waitForFunction(() => document.querySelectorAll('.chip').length === 6);
+  assert.deepEqual(await page.locator('.chip-no').allTextContents(), ['1', '2', '3', '4', '5', '6']);
+  assert.equal(await video.getAttribute('src'), picked.media_url);
+  assert.deepEqual(errors, []);
+  catalog = empty;
+  await page.evaluate(async () => { const { studio } = await import('/src/lib/ui/studio.svelte.ts'); await studio.refresh(true); });
+  await page.waitForFunction(() => !document.querySelector('.tile:not([hidden])'));
+  const receipt = { scope: 'copied protected owner UI plus candidate chooser/number patch; catalog generated by actual source actions and receiver; media bytes local synthetic clip', targetCommit: '6ba120b2ff24c611a573f448cdd010f997dd704b', fixedNumbers: [1, 2, 5, 6], restoredNumbers: [1, 2, 3, 4, 5, 6], highestRatedDefaultAndPoster: 5, refreshedDefault: 6, manualTakePreserved: 2, actualLoop: true, ownerTakeStageRendered: true, emptyShowHidden: true, pageErrors: errors, originalCheckoutMutated: false, deployed: false };
+  await Bun.write(resolve(qa, 'owner-ui-receipt.json'), JSON.stringify(receipt, null, 2));
+  console.log(JSON.stringify(receipt));
+} catch (error) { await page.screenshot({ path: resolve(root, 'output/playwright/owner-ui-failure.png') }); throw error; }
+finally { await browser.close(); }
