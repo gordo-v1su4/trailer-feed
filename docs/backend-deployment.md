@@ -114,6 +114,8 @@ routes retain their upstream.
 
 ## Container updates
 
+Current production rollout and promotion guard: [December 9 portfolio release receipt](verification/portfolio-production-release-20261209.md). That receipt records the retained disabled timer, guarded frontend promotion, owner-UI preservation and exact rollback artifacts; do not resume routine automatic promotion without checking its linked follow-up.
+
 `trailer-feed-update.timer` checks public GitHub `main` every two minutes.
 `/opt/trailer-feed/update.sh` fetches the exact commit and rebuilds only if
 `backend/` or `deploy/` changed. Vercel handles frontend-only pushes independently.
