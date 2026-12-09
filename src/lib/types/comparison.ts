@@ -149,6 +149,10 @@ export interface ComparisonArtifact {
   source_asset_id?: string;
   source_version_id?: string;
   consent_generation?: number;
+  /** Exact published Review Room version feedback; 0 or absent is unrated. */
+  rating?: number;
+  /** Source metadata/rating order within this consent generation. */
+  source_revision?: number;
   version_number?: number;
   version_prompt?: string;
   video_model?: string;

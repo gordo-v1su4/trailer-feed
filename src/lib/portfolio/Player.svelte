@@ -163,15 +163,15 @@
     <!-- Every take, dropped in from the top while the chrome is awake. -->
     <div class="takes" role="region" aria-label="Takes" onpointerenter={(e) => e.pointerType === 'mouse' && (holding = true)} onpointerleave={() => (holding = false)}>
       <ol class="chips" bind:this={chips}>
-        {#each takes as t, n (t.id)}
+        {#each takes as t (t.id)}
           <li>
-            <button type="button" class="chip" aria-pressed={t.id === take?.id} aria-label={`Take ${n + 1} of ${takes.length}`} tabindex={chrome ? 0 : -1} onclick={() => pick(t.id)}>
+            <button type="button" class="chip" aria-pressed={t.id === take?.id} aria-label={`Take ${t.number}`} tabindex={chrome ? 0 : -1} onclick={() => pick(t.id)}>
               {#if t.artifact.thumbnail_url}
                 <img src={t.artifact.thumbnail_url} alt="" loading="lazy" decoding="async" />
               {:else if t.artifact.media_url}
                 <video src={`${t.artifact.media_url}#t=0.8`} preload="metadata" muted playsinline tabindex="-1"></video>
               {/if}
-              <span class="chip-no mono">{n + 1}</span>
+              <span class="chip-no mono">{t.number}</span>
             </button>
           </li>
         {/each}
@@ -190,9 +190,9 @@
         {#if takes.length > 1}
           <button type="button" class="ib" onclick={() => step(-1)} aria-label="Previous take"><PlayerIcon name="prev" /></button>
           <!-- Take meter: one bar per take, the playing one lit. -->
-          <div class="meter" role="group" aria-label={`Take ${index + 1} of ${takes.length}`}>
-            {#each takes as t, n (t.id)}
-              <button type="button" class="seg" class:on={t.id === take?.id} aria-label={`Take ${n + 1}`} aria-pressed={t.id === take?.id} onclick={() => pick(t.id)}><span></span></button>
+          <div class="meter" role="group" aria-label={`Take ${take?.number}`}>
+            {#each takes as t (t.id)}
+              <button type="button" class="seg" class:on={t.id === take?.id} aria-label={`Take ${t.number}`} aria-pressed={t.id === take?.id} onclick={() => pick(t.id)}><span></span></button>
             {/each}
           </div>
           <button type="button" class="ib" onclick={() => step(1)} aria-label="Next take"><PlayerIcon name="next" /></button>

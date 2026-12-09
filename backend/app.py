@@ -598,6 +598,15 @@ def reactivate_external_version(request: Request):
     return reply(request, {'batch_id': batch_id, 'consent_generation': next_generation, 'version_number': number}, 201)
 
 
+def external_feedback(payload):
+    rating, revision = payload.get('rating', 0), payload.get('source_revision')
+    if isinstance(rating, bool) or not isinstance(rating, int) or not 0 <= rating <= 5:
+        raise ValueError()
+    if 'source_revision' in payload and (isinstance(revision, bool) or not isinstance(revision, int) or revision < 0):
+        raise ValueError()
+    return rating, revision
+
+
 @app.post('/external/review/versions')
 def register_external_version(request: Request):
     """Register a selected Review version; the issuer key never enters catalog JSON."""
@@ -622,6 +631,7 @@ def register_external_version(request: Request):
         if poster_url is not None and review_resolver_url(poster_url, version_id, 'poster') != slug:
             raise ValueError()
         metadata = external_creative_metadata(payload.get('metadata', {}))
+        rating, source_revision = external_feedback(payload)
         references = payload.get('references', [])
         grid = payload.get('grid')
         if not isinstance(references, list) or len(references) > 20:
@@ -665,6 +675,9 @@ def register_external_version(request: Request):
         if poster_url is not None:
             artifact['thumbnail_url'] = poster_url
         artifact['source_asset_code'] = asset_code
+        artifact['rating'] = rating
+        if source_revision is not None:
+            artifact['source_revision'] = source_revision
         for image in attachments:
             image_artifact_id = 'review-image-' + hashlib.sha256(json.dumps([asset_id, version_id, image['source_version_id'], image['artifact_type']]).encode()).hexdigest()[:32]
             attachment = {**image, 'artifact_id': image_artifact_id, 'run_id': run_id, 'title': 'Review image', 'created_at': identity['source_created_at'], 'provider': 'unknown', 'source': 'manual', 'status': 'generated', 'ownership': 'external', 'source_app': 'review-room', 'source_parent_artifact_id': artifact_id}
@@ -702,11 +715,16 @@ def refresh_review_metadata(request: Request):
             raise ValueError()
         payload = json.loads(request.body)
         operation_id, run_id = payload['operation_id'], payload['run_id']
-        if payload['intent'] != 'refresh-empty' or any(not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', value) for value in (operation_id, run_id)):
+        canonical = payload['intent'] == 'refresh-source'
+        if payload['intent'] not in ('refresh-empty', 'refresh-source') or any(not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', value) for value in (operation_id, run_id)):
             raise ValueError()
         identity = external_identity(payload)
         slug = review_resolver_url(payload['media_url'], identity['source_version_id'])
         metadata = external_creative_metadata(payload.get('metadata', {}))
+        rating, source_revision = external_feedback(payload)
+        poster_url = payload.get('poster_url')
+        if poster_url is not None and review_resolver_url(poster_url, identity['source_version_id'], 'poster') != slug:
+            raise ValueError()
         references, grid = payload.get('references', []), payload.get('grid')
         if not isinstance(references, list) or len(references) > 20:
             raise ValueError()
@@ -733,9 +751,24 @@ def refresh_review_metadata(request: Request):
         saved = db.execute('SELECT * FROM external_refreshes WHERE operation_id=?', (operation_id,)).fetchone()
         if saved:
             return reply(request, json.loads(saved['receipt'])) if saved['fingerprint'] == fingerprint else reply(request, {'error': 'Refresh identity has different consent'}, 409)
+        if canonical and source_revision is not None and source_revision <= artifact.get('source_revision', -1):
+            receipt = {'operation_id': operation_id, 'source_asset_id': identity['source_asset_id'], 'source_version_id': identity['source_version_id'], 'consent_generation': row['generation'], 'artifact_id': row['artifact_id'], 'version_number': row['version'], 'changed': False}
+            db.execute('INSERT INTO external_refreshes VALUES (?,?,?)', (operation_id, fingerprint, json.dumps(receipt)))
+            return reply(request, receipt)
         before = json.dumps(artifact, sort_keys=True)
+        if canonical:
+            artifact.update(title=metadata['sourceLabel'], rating=rating, thumbnail_url=poster_url)
+            if source_revision is not None:
+                artifact['source_revision'] = source_revision
+            target = artifact.setdefault('creative_metadata', {})
+            # Only the accepted source schema is replaced; private target fields survive.
+            target.pop('sourceCreatedAt', None)
+            target.update(metadata)
+            # Detach source-owned images before applying this complete snapshot.
+            artifacts = [item for item in artifacts if item.get('source_parent_artifact_id') != artifact['artifact_id']]
+            artifact.update(shot_grid_url=None, shot_grid_artifact_id=None, reference_image_ids=[])
         for field, source in (('video_model', 'model'), ('version_prompt', 'prompt'), ('notes', 'notes')):
-            if refresh_empty(artifact.get(field)):
+            if canonical or refresh_empty(artifact.get(field)):
                 artifact[field] = metadata[source]
         target = artifact.setdefault('creative_metadata', {})
         for field, value in metadata.items():
