@@ -118,6 +118,19 @@ class ExternalVersionTests(unittest.TestCase):
         self.assertEqual(self.refresh(**{**latest, 'rating': 3}).status_code, 409)
         self.assertEqual(self.public_artifacts(), current)
 
+    def test_empty_source_label_keeps_a_display_title_without_changing_the_project(self):
+        self.assertEqual(self.reserve([self.payload], self.payload['batch_id']).status_code, 201)
+        first = self.ingest({**self.payload, 'metadata': {'sourceLabel': 'Previous source label'}})
+        self.assertEqual(first.status_code, 201)
+        project_request = Mock(headers={}, path_params={'run_id': self.run_id, 'file': 'run.json'})
+        project_before = json.loads(app.get_document(project_request).description)
+        self.assertEqual(self.refresh(rating=4, source_revision=1, metadata={'sourceLabel': ''}).status_code, 200)
+        artifact, = self.public_artifacts()
+        self.assertEqual(artifact['title'], 'Review version 1')
+        self.assertEqual(artifact['creative_metadata']['sourceLabel'], '')
+        self.assertEqual(artifact['rating'], 4)
+        self.assertEqual(json.loads(app.get_document(project_request).description), project_before)
+
     def test_canonical_images_replace_without_copy_and_tombstoned_images_cannot_return(self):
         self.assertEqual(self.reserve([self.payload], self.payload['batch_id']).status_code, 201)
         self.assertEqual(self.ingest().status_code, 201)

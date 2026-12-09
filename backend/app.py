@@ -757,7 +757,7 @@ def refresh_review_metadata(request: Request):
             return reply(request, receipt)
         before = json.dumps(artifact, sort_keys=True)
         if canonical:
-            artifact.update(title=metadata['sourceLabel'], rating=rating, thumbnail_url=poster_url)
+            artifact.update(title=metadata['sourceLabel'] or f"Review version {row['version']}", rating=rating, thumbnail_url=poster_url)
             if source_revision is not None:
                 artifact['source_revision'] = source_revision
             target = artifact.setdefault('creative_metadata', {})

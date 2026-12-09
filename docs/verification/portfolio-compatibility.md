@@ -6,9 +6,11 @@ Scope: GitHub [trailer-feed#9](https://github.com/gordo-v1su4/trailer-feed/issue
 
 The public registration/refresh/document interfaces in `backend/test_external.py` verify persistence through restart, optional old payloads, validation, no media copy, ordered updates/clears, stale/equal revision no-op receipts, operation replay/conflict, unchanged root media URL, private target metadata and custom cover preservation, controlled image replacement, image tombstones, suppression blocking refresh, and same-target reactivation preserving artifact ID/version number at a fresh consent generation. Existing refresh-empty, reserve/retry, deletion and reactivation coverage remains passing.
 
-Command: from `backend`, `uv run --no-project --python 3.12 --with-requirements requirements.txt python -X utf8 -m unittest discover` — 52 tests passed.
+Command: from `backend`, `uv run --no-project --python 3.12 --with-requirements requirements.txt python -X utf8 -m unittest discover` — 52 tests passed in the original candidate. After the display-title follow-up, the affected receiver suite `python -X utf8 -m unittest test_external` passed 31 tests using the same uv/requirements prefix.
 
 Red/green evidence: registration first failed with missing `rating`; invalid rating initially consumed a reservation; canonical refresh initially returned 400; stale source revision initially overwrote the newer snapshot. Each failure preceded its narrow implementation.
+
+Parent review found that an empty source label could blank the display title. The receiver-interface regression first failed with `''` instead of `Review version 1`, then passed after preserving the registration fallback while retaining the empty source label in creative metadata. It verifies the project document remains identical.
 
 ## Catalog
 
