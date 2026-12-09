@@ -1,0 +1,34 @@
+// Opt-in copy only. The protected owner checkout is always a read-only input.
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync, symlinkSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { resolve, dirname } from 'node:path';
+const root = resolve(import.meta.dirname, '../..');
+const owner = process.env.TRAILER_FEED_OWNER_SOURCE;
+if (!owner) throw new Error('Set TRAILER_FEED_OWNER_SOURCE to the explicitly authorized protected owner checkout.');
+const overlay = resolve(root, '.local/owner-overlay');
+if (existsSync(overlay)) throw new Error('Overlay already exists; preserve it and choose a fresh isolated checkout for reproduction.');
+const files = ['src/lib/portfolio/Player.svelte', 'src/lib/portfolio/GpuVideo.svelte', 'src/lib/portfolio/TakeStage.svelte', 'src/lib/portfolio/SignalIntro.svelte', 'src/lib/webgpu/video-surface.ts', 'src/routes/(site)/+layout.svelte', 'src/routes/(site)/+page.svelte', 'src/routes/+layout.svelte', 'src/glitch-gl.d.ts', 'static/temp-wall.json'];
+const hash = file => createHash('sha256').update(readFileSync(resolve(owner, file))).digest('hex');
+const before = Object.fromEntries(files.map(file => [file, hash(file)]));
+mkdirSync(overlay, { recursive: true });
+cpSync(resolve(root, 'src'), resolve(overlay, 'src'), { recursive: true });
+for (const file of ['package.json', 'svelte.config.js', 'tsconfig.json']) cpSync(resolve(root, file), resolve(overlay, file));
+for (const file of files) { mkdirSync(dirname(resolve(overlay, file)), { recursive: true }); cpSync(resolve(owner, file), resolve(overlay, file)); }
+symlinkSync(resolve(root, 'node_modules'), resolve(overlay, 'node_modules'), 'junction');
+const patch = execFileSync('git', ['diff', '4e3abdd', '6ba120b', '--', 'src/lib/portfolio/Player.svelte'], { cwd: root });
+const patchPath = resolve(root, '.local/source-target-qa/player-number.patch');
+mkdirSync(dirname(patchPath), { recursive: true });
+writeFileSync(patchPath, patch);
+execFileSync('git', ['apply', '--check', '--directory=.local/owner-overlay', patchPath], { cwd: root });
+execFileSync('git', ['apply', '--directory=.local/owner-overlay', patchPath], { cwd: root });
+const glitch = resolve(owner, 'node_modules/glitch-gl/glitchGL.js').replaceAll('\\', '/');
+writeFileSync(resolve(overlay, 'vite.config.js'), `import { sveltekit } from '@sveltejs/kit/vite';
+import { defineConfig } from 'vite';
+import tailwindcss from '@tailwindcss/vite';
+export default defineConfig({ plugins: [tailwindcss(), sveltekit()], cacheDir: '.vite', resolve: { alias: { 'glitch-gl': ${JSON.stringify(glitch)} } }, server: { port: 5291, strictPort: true, host: '127.0.0.1', allowedHosts: ['localhost', '127.0.0.1'] } });
+`);
+const after = Object.fromEntries(files.map(file => [file, hash(file)]));
+if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error('Protected owner files changed during the copy; stop and inspect owner activity.');
+writeFileSync(resolve(root, '.local/source-target-qa/copied-owner-hashes.json'), JSON.stringify({ owner, before, after, unchanged: true }, null, 2));
+console.log('Prepared ignored owner overlay; source files unchanged. Start its Vite server on 5291 and run portfolio-owner-ui.mjs.');
